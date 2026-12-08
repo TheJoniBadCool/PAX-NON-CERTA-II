@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PaxNonCerta</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+    <header id="site-header">
+        <div class="brand">
+            <div class="brand-icon">⚔️</div>
+            <div>
+                <div class="brand-title">PaxNonCerta</div>
+                <div class="brand-subtitle">Variable-size Multiplayer Battlefield</div>
+            </div>
+        </div>
+        <div class="header-actions">
+            <button id="btn-hide-header" class="btn btn-secondary" type="button"
+                aria-controls="site-header" aria-expanded="true">Hide Header</button>
+            <button id="btn-board-layout" class="btn btn-secondary board-layout-toggle" type="button"
+                aria-pressed="true" aria-controls="board-dashboard" title="Toggle the board-left layout; narrow screens use the stacked layout">Board left layout</button>
+            <button id="btn-toggle-combat-log" class="btn btn-secondary log-toggle" type="button"
+                aria-controls="combat-log-panel" aria-expanded="false" aria-label="Show combat log">📜 Show Log</button>
+            <button id="btn-edit-names" class="btn btn-secondary hidden" type="button">👤 Names</button>
+            <button id="btn-menu" class="btn btn-secondary">🏠 Menu</button>
+            <button id="btn-rules" class="btn btn-secondary">📖 Rules</button>
+            <button id="btn-restart" class="btn btn-primary">🔄 New Game</button>
+        </div>
+    </header>
+    <button id="btn-show-header" class="btn btn-secondary show-header hidden" type="button"
+        aria-controls="site-header" aria-expanded="false">Show Header</button>
+
+    <main class="combat-log-hidden layout-board-left">
+        <!-- Board and player status -->
+        <section class="board-container">
+            <div id="board-dashboard" class="board-dashboard">
+                <div class="board-top-controls">
+                    <div class="board-objectives">
+                        <section id="objectives-panel" class="objectives-panel hidden" aria-labelledby="objectives-title">
+                            <h2 id="objectives-title">Your objectives</h2>
+                            <details id="completed-goals" class="completed-goals">
+                                <summary title="Completed missions and objectives" aria-label="Completed missions and objectives">🏅</summary>
+                                <div class="completed-goals-popup">
+                                    <h3>Completed objectives</h3>
+                                    <ul id="completed-objectives-list" class="objectives-list"></ul>
+                                    <h3>Completed missions</h3>
+                                    <ul id="completed-missions-list" class="objectives-list"></ul>
+                                </div>
+                            </details>
+                            <div id="objectives-score" aria-live="polite"></div>
+                            <div class="objectives-sections">
+                                <section class="objectives-section" aria-labelledby="permanent-objectives-title">
+                                    <h3 id="permanent-objectives-title">Permanent objectives</h3>
+                                    <div class="objectives-scroll">
+                                        <ul id="objectives-list" class="objectives-list" aria-label="Private permanent objective checklist"></ul>
+                                    </div>
+                                </section>
+                                <section id="temporary-objectives-panel" class="objectives-section temporary-objectives hidden" aria-labelledby="temporary-objectives-title">
+                                    <h3 id="temporary-objectives-title">Missions</h3>
+                                    <div id="temporary-objectives-summary" class="objectives-summary"></div>
+                                    <div class="objectives-scroll">
+                                        <ul id="temporary-objectives-list" class="objectives-list" aria-label="Private missions"></ul>
+                                    </div>
+                                </section>
+                            </div>
+                        </section>
+                        <div class="siege-actions">
+                            <button id="btn-force-skip" class="btn btn-amber hidden">⏭️ Skip Disconnected Players</button>
+                        </div>
+                    </div>
+                    <div class="plan-actions">
+                        <div id="round-clock" class="plan-action round-clock" role="group" aria-label="Round clock: round 1 of 12 in the mission cycle; province food decreases after rounds 4, 8, and 12; mercenary purchase opportunities on rounds 3, 6, 9, and 12 in multiplayer; purchases available every round during planning; new missions at the end of each cycle">
+                            <svg class="plan-action-icon round-clock-face" viewBox="0 0 100 100" aria-hidden="true">
+                                <defs>
+                                    <path id="round-clock-slice-shape" d="M50 50 L50 8 A42 42 0 0 1 71 13.627 Z"></path>
+                                    <symbol id="round-clock-food-decrease" viewBox="0 0 32 32">
+                                        <path d="M11 3c2 1 3 1 5 0s3 1 5 0l-2 6c5 2 8 6 8 12v5c0 2-1 3-3 3H8c-2 0-3-1-3-3v-5c0-6 3-10 8-12z" fill="#a77c5e" stroke="#422006" stroke-width="1.8"></path>
+                                        <path d="M12 9h8M16 13v11m0-7c-2 0-3-1-3-3m3 6c-2 0-3-1-3-3m3 1c2 0 3-1 3-3m-3 6c2 0 3-1 3-3" fill="none" stroke="#422006" stroke-width="1.8" stroke-linecap="round"></path>
+                                        <path d="M25 5v9m-4-4 4 4 4-4" fill="none" stroke="#fef08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                                    </symbol>
+                                    <symbol id="round-clock-mercenary" viewBox="0 0 32 32">
+                                        <path d="M5 26 24 7l4-3-1 6L8 29m-4-9 9 9" fill="none" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
+                                        <circle cx="23" cy="23" r="7" fill="#eab308" stroke="#854d0e" stroke-width="2"></circle>
+                                        <path d="M23 19v8m-2-6h4m-4 4h4" fill="none" stroke="#713f12" stroke-width="1.5"></path>
+                                    </symbol>
+                                </defs>
+                                <g id="round-clock-slices">
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice filled"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(30 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(60 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(90 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(120 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(150 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(180 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(210 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(240 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(270 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(300 50 50)"></use>
+                                    <use href="#round-clock-slice-shape" class="round-clock-slice" transform="rotate(330 50 50)"></use>
+                                </g>
+                                <g class="round-clock-food-markers">
+                                    <use href="#round-clock-food-decrease" x="76.9" y="53.9" width="9" height="9"></use>
+                                    <use href="#round-clock-food-decrease" x="24.6" y="70.8" width="9" height="9"></use>
+                                    <use href="#round-clock-food-decrease" x="33.5" y="16.5" width="9" height="9"></use>
+                                </g>
+                                <g class="round-clock-mercenary-markers">
+                                    <use href="#round-clock-mercenary" x="76.4" y="37.2" width="9" height="9"></use>
+                                    <use href="#round-clock-mercenary" x="53.8" y="76.4" width="9" height="9"></use>
+                                    <use href="#round-clock-mercenary" x="14.6" y="53.8" width="9" height="9"></use>
+                                    <use href="#round-clock-mercenary" x="41.5" y="9.5" width="9" height="9"></use>
+                                </g>
+                                <g class="round-clock-markers">
+                                    <text x="45.6" y="33.6">📜</text>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="plan-controls">
+                            <span id="round-clock-status">1 / 12</span>
+                            <span id="planning-countdown" class="hidden" role="timer" aria-label="Planning time remaining" title="Planning time remaining"></span>
+                            <button id="btn-finish-plan" class="plan-action plan-commit" type="button" aria-label="Commit Plans" title="Commit Plans">
+                                <span id="commit-plan-icon" class="plan-action-icon" aria-hidden="true">✓</span>
+                            </button>
+                            <button id="btn-clear-plan" class="plan-action plan-reset" type="button" aria-label="Reset Plans" title="Reset Plans">
+                                <span class="plan-action-icon" aria-hidden="true">✕</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            <div class="board-wrapper">
+              <div id="board-map" class="board-map">
+                <div id="board" class="chessboard" aria-label="Board divided into 16 provinces"></div>
+                <svg id="plan-arrows" class="plan-arrows" viewBox="0 0 16 16" aria-hidden="true"></svg>
+                <div id="movement-animation-layer" class="movement-animation-layer"></div>
+              </div>
+                <div id="piece-tooltip" class="piece-tooltip hidden">
+                    <div id="province-food-control" class="province-food-control hidden"></div>
+                    <button id="btn-storm-castle" class="btn btn-amber" type="button" hidden>Storm Castle</button>
+                    <button id="btn-cancel-siege" class="btn btn-secondary" hidden>🏹 Leave Siege</button>
+                    <button id="btn-sally-out" class="btn btn-amber" hidden>⚔️ Sally Out</button>
+                    <div id="piece-tooltip-units" class="piece-tooltip-units"></div>
+                    <div id="castle-recruit-options" class="castle-recruit-options hidden"></div>
+                    <div id="piece-tooltip-selection" class="piece-tooltip-selection">
+                        <span id="piece-tooltip-count" role="status" aria-live="polite">0 selected</span>
+                        <button id="btn-choose-destination" class="btn btn-amber" type="button" aria-label="Choose destination" title="Choose destination" disabled><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 8l6 8M9 8l-6 8M12 12h10m-3-3 3 3-3 3"/><circle cx="27" cy="12" r="3"/></svg></button>
+                    </div>
+                    <button id="btn-close-piece-tooltip" class="piece-tooltip-close" type="button" aria-label="Close unit list">×</button>
+                </div>
+                <div id="siege-prepare-popup" class="siege-prepare-popup hidden">
+                    <span id="siege-prepare-control"></span>
+                    <button id="btn-close-siege-prepare" type="button" class="piece-tooltip-close" aria-label="Close siege popup">×</button>
+                </div>
+                <svg id="battle-connector" class="battle-connector hidden" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <line id="battle-connector-line" x1="0" y1="0" x2="0" y2="0"></line>
+                    <circle id="battle-connector-target" cx="0" cy="0" r="1.2"></circle>
+                </svg>
+
+                <!-- Clash Overlay -->
+                <div id="clash-overlay" class="overlay-screen clash-overlay hidden">
+                    <div id="battle-window" class="battle-window">
+                        <div id="battle-window-header" class="battle-window-header">
+                            <div>
+                                <div class="clash-box animate-clash">⚔️</div>
+                                <h2 style="font-size: 1rem; color: #f59e0b;">Battle</h2>
+                            </div>
+                            <span class="battle-drag-hint" title="Drag to move" aria-label="Drag to move">⠿</span>
+                        </div>
+                        <div id="battle-candidates" class="battle-candidates"></div>
+                        <details class="battle-explanation">
+                            <summary title="Win odds start at 50/50: add your total battle bonus and subtract the enemy's, normally capped at 1%–99%. A counted army facing opponents with zero counted units wins with 100% odds. Size bonus: 1 − (smaller/larger) − 40% + ((larger − smaller − 1) × 5%) (1 vs 2: +10%; 2 vs 4: +15%; 1 vs 3: +32%; 1 vs 4: +45%). Other bonuses: King +20%, Queen/Bishop +10%, XP/armour +5% per level, terrain +25%, garrisoned stationary Tower +20% (upgraded +120%/+220%), minus average Routed penalty. Casualty resolution is unchanged; size-adjusted strength still affects casualty odds." aria-label="Battle rules">ⓘ</summary>
+                            <div>
+                                Win odds start at 50/50: add your total bonus and subtract the enemy's, normally capped at 1%–99%. A counted army facing opponents with zero counted units wins with 100% odds.
+                                Equal forces with a King, Queen, and Bishop gain +40%: 90% vs 10% against an unmodified enemy.
+                                Bonuses add together: for a larger counted army, size bonus = 1 − (smaller army / larger army) − 40% + ((larger army − smaller army − 1) × 5%) (1 vs 2: +10%; 2 vs 4: +15%; 1 vs 3: +32%; 1 vs 4: +45%); King +20%, Queen/Bishop +10%, XP/armour +5% per level, eligible terrain defence +25%, and garrisoned stationary Tower +20% (upgraded Castles +120%/+220%), minus average Routed penalty.
+                                Standard stack size counts Pawns, Horses, and Towers. In elite-only battles all units count and royal bonuses do not apply.
+                                With three or more fighting sides, start with equal shares, subtract the average opposing bonus, and redistribute capped shares equally to total 100%; a lone side with counted units against zero-count opponents wins with 100%. Prisoner-only sides have 0%; an unopposed fighting side has 100%.
+                                Casualty resolution is unchanged: strength (including size advantage) and a 1.35 curve, with Tower defence ×1.2/×2.2/×3.2 and each garrisoned Tower contributing 0.5 base strength. XP/armour reduce casualties by 5% per level; winners receive 50% casualty protection.
+                                Defeated lone Queens/Kings use 60%/75% base casualty risk before battle modifiers.
+                                Defeated casualties are captured: the winner chooses Prisoner or Execute. Prisoners never fight or route.
+                                Each retreat adds Routed: -20% strength and +25 percentage points casualty risk,
+                                up to 3 stacks. The average penalty is subtracted from the battle bonus and also reduces casualty strength.
+                                Routed lasts 6 playable rounds after return; another retreat refreshes the timer.
+                            </div>
+                        </details>
+                        <div id="clash-result" class="battle-status">Ready</div>
+                        <div id="battle-countdown" class="battle-status hidden" role="timer" aria-live="polite"></div>
+                        <div id="battle-lucky-cards" class="battle-lucky-cards hidden"></div>
+                        <div id="battle-rolls" class="battle-rolls"></div>
+                        <div id="capture-choices" class="capture-choices"></div>
+                        <div class="battle-actions">
+                            <button id="btn-start-battle" class="btn btn-amber" title="Start Battle">▶ Start</button>
+                            <button id="btn-proceed-battle" class="btn btn-primary hidden" title="Proceed to the next battle or finish resolution">Proceed →</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="merge-prompt" class="merge-prompt hidden">
+                    <p id="merge-prompt-text">Merge these pieces?</p>
+                    <div class="merge-prompt-actions">
+                        <button id="btn-merge-confirm" class="btn btn-amber">Merge</button>
+                        <button id="btn-merge-cancel" class="btn btn-secondary">Cancel</button>
+                    </div>
+                </div>
+
+            </div>
+            <div id="purchase-requirements" class="purchase-requirements hidden" role="tooltip"></div>
+                <div class="player-cards">
+                    <div id="card-p1" class="player-card player-p1 active-turn">
+                        <div class="player-card-heading"><span class="player-name">🔴 Player 1 (Red)</span><span class="player-actions"><button type="button" id="private-chat-p1" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p1" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p1" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p1" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p1" class="diplomacy-panel"></div>
+                        <span id="badge-p1" class="status-badge hidden"></span>
+                        <span id="horde-p1" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p1" class="retreat-row" aria-label="Red retreating units"></div>
+                        <div id="dead-p1" class="dead-row" aria-label="Red dead pieces"></div>
+                        <div id="prisoners-p1" class="prisoners-row" aria-label="Prisoners held by Red"></div>
+                        <div id="resources-p1" class="resources-row hidden" aria-label="Red resources"></div>
+                    </div>
+                    <div id="card-p2" class="player-card player-p2">
+                        <div class="player-card-heading"><span class="player-name">🔵 Player 2 (Blue)</span><span class="player-actions"><button type="button" id="private-chat-p2" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p2" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p2" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p2" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p2" class="diplomacy-panel"></div>
+                        <span id="badge-p2" class="status-badge hidden"></span>
+                        <span id="horde-p2" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p2" class="retreat-row" aria-label="Blue retreating units"></div>
+                        <div id="dead-p2" class="dead-row" aria-label="Blue dead pieces"></div>
+                        <div id="prisoners-p2" class="prisoners-row" aria-label="Prisoners held by Blue"></div>
+                        <div id="resources-p2" class="resources-row hidden" aria-label="Blue resources"></div>
+                    </div>
+                    <div id="card-p3" class="player-card player-p3">
+                        <div class="player-card-heading"><span class="player-name">🟢 Player 3 (Green)</span><span class="player-actions"><button type="button" id="private-chat-p3" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p3" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p3" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p3" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p3" class="diplomacy-panel"></div>
+                        <span id="badge-p3" class="status-badge hidden"></span>
+                        <span id="horde-p3" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p3" class="retreat-row" aria-label="Green retreating units"></div>
+                        <div id="dead-p3" class="dead-row" aria-label="Green dead pieces"></div>
+                        <div id="prisoners-p3" class="prisoners-row" aria-label="Prisoners held by Green"></div>
+                        <div id="resources-p3" class="resources-row hidden" aria-label="Green resources"></div>
+                    </div>
+                    <div id="card-p4" class="player-card player-p4">
+                        <div class="player-card-heading"><span class="player-name">🟡 Player 4 (Yellow)</span><span class="player-actions"><button type="button" id="private-chat-p4" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p4" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p4" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p4" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p4" class="diplomacy-panel"></div>
+                        <span id="badge-p4" class="status-badge hidden"></span>
+                        <span id="horde-p4" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p4" class="retreat-row" aria-label="Yellow retreating units"></div>
+                        <div id="dead-p4" class="dead-row" aria-label="Yellow dead pieces"></div>
+                        <div id="prisoners-p4" class="prisoners-row" aria-label="Prisoners held by Yellow"></div>
+                        <div id="resources-p4" class="resources-row hidden" aria-label="Yellow resources"></div>
+                    </div>
+                    <div id="card-p5" class="player-card player-p5">
+                        <div class="player-card-heading"><span class="player-name">● Player 5 (Purple)</span><span class="player-actions"><button type="button" id="private-chat-p5" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p5" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p5" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p5" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p5" class="diplomacy-panel"></div>
+                        <span id="badge-p5" class="status-badge hidden"></span>
+                        <span id="horde-p5" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p5" class="retreat-row" aria-label="Purple retreating units"></div>
+                        <div id="dead-p5" class="dead-row" aria-label="Purple dead pieces"></div>
+                        <div id="prisoners-p5" class="prisoners-row" aria-label="Prisoners held by Purple"></div>
+                        <div id="resources-p5" class="resources-row hidden" aria-label="Purple resources"></div>
+                    </div>
+                    <div id="card-p6" class="player-card player-p6">
+                        <div class="player-card-heading"><span class="player-name">● Player 6 (Orange)</span><span class="player-actions"><button type="button" id="private-chat-p6" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p6" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p6" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p6" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p6" class="diplomacy-panel"></div>
+                        <span id="badge-p6" class="status-badge hidden"></span>
+                        <span id="horde-p6" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p6" class="retreat-row" aria-label="Orange retreating units"></div>
+                        <div id="dead-p6" class="dead-row" aria-label="Orange dead pieces"></div>
+                        <div id="prisoners-p6" class="prisoners-row" aria-label="Prisoners held by Orange"></div>
+                        <div id="resources-p6" class="resources-row hidden" aria-label="Orange resources"></div>
+                    </div>
+                    <div id="card-p7" class="player-card player-p7">
+                        <div class="player-card-heading"><span class="player-name">● Player 7 (Cyan)</span><span class="player-actions"><button type="button" id="private-chat-p7" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p7" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p7" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p7" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p7" class="diplomacy-panel"></div>
+                        <span id="badge-p7" class="status-badge hidden"></span>
+                        <span id="horde-p7" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p7" class="retreat-row" aria-label="Cyan retreating units"></div>
+                        <div id="dead-p7" class="dead-row" aria-label="Cyan dead pieces"></div>
+                        <div id="prisoners-p7" class="prisoners-row" aria-label="Prisoners held by Cyan"></div>
+                        <div id="resources-p7" class="resources-row hidden" aria-label="Cyan resources"></div>
+                    </div>
+                    <div id="card-p8" class="player-card player-p8">
+                        <div class="player-card-heading"><span class="player-name">● Player 8 (Pink)</span><span class="player-actions"><button type="button" id="private-chat-p8" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p8" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p8" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p8" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p8" class="diplomacy-panel"></div>
+                        <span id="badge-p8" class="status-badge hidden"></span>
+                        <span id="horde-p8" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p8" class="retreat-row" aria-label="Pink retreating units"></div>
+                        <div id="dead-p8" class="dead-row" aria-label="Pink dead pieces"></div>
+                        <div id="prisoners-p8" class="prisoners-row" aria-label="Prisoners held by Pink"></div>
+                        <div id="resources-p8" class="resources-row hidden" aria-label="Pink resources"></div>
+                    </div>
+                    <div id="card-p9" class="player-card player-p9">
+                        <div class="player-card-heading"><span class="player-name">● Player 9 (Lime)</span><span class="player-actions"><button type="button" id="private-chat-p9" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p9" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p9" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p9" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p9" class="diplomacy-panel"></div>
+                        <span id="badge-p9" class="status-badge hidden"></span>
+                        <span id="horde-p9" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p9" class="retreat-row" aria-label="Lime retreating units"></div>
+                        <div id="dead-p9" class="dead-row" aria-label="Lime dead pieces"></div>
+                        <div id="prisoners-p9" class="prisoners-row" aria-label="Prisoners held by Lime"></div>
+                        <div id="resources-p9" class="resources-row hidden" aria-label="Lime resources"></div>
+                    </div>
+                    <div id="card-p10" class="player-card player-p10">
+                        <div class="player-card-heading"><span class="player-name">● Player 10 (Indigo)</span><span class="player-actions"><button type="button" id="private-chat-p10" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p10" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p10" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p10" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p10" class="diplomacy-panel"></div>
+                        <span id="badge-p10" class="status-badge hidden"></span>
+                        <span id="horde-p10" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p10" class="retreat-row" aria-label="Indigo retreating units"></div>
+                        <div id="dead-p10" class="dead-row" aria-label="Indigo dead pieces"></div>
+                        <div id="prisoners-p10" class="prisoners-row" aria-label="Prisoners held by Indigo"></div>
+                        <div id="resources-p10" class="resources-row hidden" aria-label="Indigo resources"></div>
+                    </div>
+                    <div id="card-p11" class="player-card player-p11">
+                        <div class="player-card-heading"><span class="player-name">● Player 11 (Brown)</span><span class="player-actions"><button type="button" id="private-chat-p11" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p11" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p11" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p11" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p11" class="diplomacy-panel"></div>
+                        <span id="badge-p11" class="status-badge hidden"></span>
+                        <span id="horde-p11" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p11" class="retreat-row" aria-label="Brown retreating units"></div>
+                        <div id="dead-p11" class="dead-row" aria-label="Brown dead pieces"></div>
+                        <div id="prisoners-p11" class="prisoners-row" aria-label="Prisoners held by Brown"></div>
+                        <div id="resources-p11" class="resources-row hidden" aria-label="Brown resources"></div>
+                    </div>
+                    <div id="card-p12" class="player-card player-p12">
+                        <div class="player-card-heading"><span class="player-name">● Player 12 (Teal)</span><span class="player-actions"><button type="button" id="private-chat-p12" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p12" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p12" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p12" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p12" class="diplomacy-panel"></div>
+                        <span id="badge-p12" class="status-badge hidden"></span>
+                        <span id="horde-p12" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p12" class="retreat-row" aria-label="Teal retreating units"></div>
+                        <div id="dead-p12" class="dead-row" aria-label="Teal dead pieces"></div>
+                        <div id="prisoners-p12" class="prisoners-row" aria-label="Prisoners held by Teal"></div>
+                        <div id="resources-p12" class="resources-row hidden" aria-label="Teal resources"></div>
+                    </div>
+                    <div id="card-p13" class="player-card player-p13">
+                        <div class="player-card-heading"><span class="player-name">● Player 13 (Rose)</span><span class="player-actions"><button type="button" id="private-chat-p13" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p13" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p13" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p13" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p13" class="diplomacy-panel"></div>
+                        <span id="badge-p13" class="status-badge hidden"></span>
+                        <span id="horde-p13" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p13" class="retreat-row" aria-label="Rose retreating units"></div>
+                        <div id="dead-p13" class="dead-row" aria-label="Rose dead pieces"></div>
+                        <div id="prisoners-p13" class="prisoners-row" aria-label="Prisoners held by Rose"></div>
+                        <div id="resources-p13" class="resources-row hidden" aria-label="Rose resources"></div>
+                    </div>
+                    <div id="card-p14" class="player-card player-p14">
+                        <div class="player-card-heading"><span class="player-name">● Player 14 (Sky)</span><span class="player-actions"><button type="button" id="private-chat-p14" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p14" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p14" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p14" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p14" class="diplomacy-panel"></div>
+                        <span id="badge-p14" class="status-badge hidden"></span>
+                        <span id="horde-p14" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p14" class="retreat-row" aria-label="Sky retreating units"></div>
+                        <div id="dead-p14" class="dead-row" aria-label="Sky dead pieces"></div>
+                        <div id="prisoners-p14" class="prisoners-row" aria-label="Prisoners held by Sky"></div>
+                        <div id="resources-p14" class="resources-row hidden" aria-label="Sky resources"></div>
+                    </div>
+                    <div id="card-p15" class="player-card player-p15">
+                        <div class="player-card-heading"><span class="player-name">● Player 15 (Violet)</span><span class="player-actions"><button type="button" id="private-chat-p15" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p15" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p15" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p15" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p15" class="diplomacy-panel"></div>
+                        <span id="badge-p15" class="status-badge hidden"></span>
+                        <span id="horde-p15" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p15" class="retreat-row" aria-label="Violet retreating units"></div>
+                        <div id="dead-p15" class="dead-row" aria-label="Violet dead pieces"></div>
+                        <div id="prisoners-p15" class="prisoners-row" aria-label="Prisoners held by Violet"></div>
+                        <div id="resources-p15" class="resources-row hidden" aria-label="Violet resources"></div>
+                    </div>
+                    <div id="card-p16" class="player-card player-p16">
+                        <div class="player-card-heading"><span class="player-name">● Player 16 (Amber)</span><span class="player-actions"><button type="button" id="private-chat-p16" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p16" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p16" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p16" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
+                        <div id="diplomacy-p16" class="diplomacy-panel"></div>
+                        <span id="badge-p16" class="status-badge hidden"></span>
+                        <span id="horde-p16" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div id="retreat-p16" class="retreat-row" aria-label="Amber retreating units"></div>
+                        <div id="dead-p16" class="dead-row" aria-label="Amber dead pieces"></div>
+                        <div id="prisoners-p16" class="prisoners-row" aria-label="Prisoners held by Amber"></div>
+                        <div id="resources-p16" class="resources-row hidden" aria-label="Amber resources"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="phase-status" aria-live="polite">
+                <span id="active-player-name">Red (Player 1) Turn</span>
+                <span id="active-player-desc">Plan moves for any surviving pieces.</span>
+                <span id="map-seed-display"></span>
+            </div>
+            <div id="hint-text" style="margin-top: 0.5rem; font-size: 0.8rem; color: var(--text-muted); text-align: center;">
+                Click or tap a piece to select it, then a territory sharing an edge to queue a 1-step move. Right-click or long-press for its unit list; click a catapult or besieged tower for siege actions.
+            </div>
+            <div style="font-size: 0.7rem; color: var(--text-muted); text-align: center; margin-top: 0.25rem;">
+                <span style="color: #22c55e;">━ Green: movement, merge, transfer</span> ·
+                <span style="color: #ef4444;">━ Red: likely battle</span>
+            </div>
+            <div id="game-room-code" class="game-room-code hidden">Room code: <strong id="game-room-code-value"></strong></div>
+        </section>
+
+        <!-- Right Sidebar: Log & Round -->
+        <section id="combat-log-panel" class="panel hidden">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+                <div class="panel-title">📜 Combat Log</div>
+                <div id="round-tag" style="font-size: 0.75rem; font-weight: 700; color: #6366f1;">Round 1</div>
+            </div>
+            <div id="battle-log" class="log-container">
+                <div class="log-item" style="color: var(--text-muted); text-align: center;">
+                    Match Started! Plan moves secretly!
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Main Menu Modal -->
+    <div id="main-menu-modal" class="modal-overlay">
+        <div class="modal-card menu-card">
+            <div class="modal-header"><h3>⚔️ PaxNonCerta</h3></div>
+            <div class="modal-body">
+                Create or join an online game.
+            </div>
+            <button id="btn-menu-multiplayer" class="btn btn-amber">🌐 Multiplayer<br><small>Each player on their own device, plans resolve together</small></button>
+        </div>
+    </div>
+
+    <button type="button" id="intercept-inbox" class="btn btn-amber intercept-inbox hidden" aria-label="Open intercepted messages">Intercepted messages</button>
+    <section id="private-chat" class="private-chat hidden" role="dialog" aria-labelledby="private-chat-title">
+        <div class="private-chat-header">
+            <h2 id="private-chat-title">Private chat</h2>
+            <button type="button" id="private-chat-close" aria-label="Close private chat">×</button>
+        </div>
+        <div id="private-chat-messages" class="private-chat-messages" aria-live="polite"></div>
+        <form id="private-chat-form">
+            <label for="private-chat-input">Message</label>
+            <textarea id="private-chat-input" maxlength="1000" rows="2" required></textarea>
+            <div id="private-chat-error" role="alert"></div>
+            <button type="submit" id="private-chat-send" class="btn btn-primary">Send</button>
+        </form>
+    </section>
+
+    <div id="allied-spoils-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="allied-spoils-title">
+        <div class="modal-card">
+            <h2 id="allied-spoils-title">Allied victory</h2>
+            <p id="allied-spoils-status" role="status"></p>
+            <div id="allied-spoils-options"></div>
+        </div>
+    </div>
+
+    <div id="resource-trade-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resource-trade-title">
+        <form id="resource-trade-form" class="modal-card resource-trade-card">
+            <h2 id="resource-trade-title">Resource exchange</h2>
+            <input id="resource-trade-target" type="hidden">
+            <table class="resource-trade-table">
+                <thead><tr><th scope="col">Resource</th><th scope="col">You give</th><th scope="col">They give</th></tr></thead>
+                <tbody id="resource-trade-amounts"></tbody>
+            </table>
+            <p id="resource-trade-error" role="alert"></p>
+            <div class="name-editor-actions">
+                <button id="btn-cancel-resource-trade" class="btn btn-secondary" type="button">Cancel</button>
+                <button class="btn btn-primary" type="submit">Send proposal</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="player-names-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header"><h3>Edit Player Names</h3></div>
+            <div class="modal-body">
+                <p id="player-names-help">Choose the names shown throughout the game.</p>
+                <div id="player-names-editor" class="player-names-editor"></div>
+            </div>
+            <div class="name-editor-actions">
+                <button id="btn-cancel-names" class="btn btn-secondary" type="button">Cancel</button>
+                <button id="btn-save-names" class="btn btn-primary" type="button">Save Names</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Multiplayer Modal (connect + lobby) -->
+    <div id="mp-modal" class="modal-overlay hidden">
+        <div class="modal-card menu-card">
+            <div class="modal-header"><h3>🌐 Multiplayer</h3></div>
+            <div id="mp-connect-view" class="modal-body">
+                <label class="mp-field">Your name
+                    <input id="mp-name" type="text" maxlength="16" placeholder="Commander">
+                </label>
+                <button id="btn-mp-create" class="btn btn-primary">➕ Create Room</button>
+                <div class="mp-or">or join a friend's room</div>
+                <label class="mp-field">Room code
+                    <input id="mp-code" type="text" maxlength="5" placeholder="ABCDE" autocapitalize="characters">
+                </label>
+                <button id="btn-mp-join" class="btn btn-amber">🚪 Join Room</button>
+            </div>
+            <div id="mp-lobby-view" class="modal-body hidden">
+                <div class="mp-code-box">Room code <strong id="mp-room-code">-----</strong></div>
+                <div id="mp-roster" class="mp-roster"></div>
+                <div id="mp-host-options" class="hidden">
+                    <label class="mp-field">Number of players
+                        <select id="mp-count"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option></select>
+                    </label>
+                    <label class="mp-field" for="mp-victory-points">Points to win
+                        <input id="mp-victory-points" type="number" min="1" max="9007199254740991" step="1" value="24" required>
+                    </label>
+                    <label class="mp-field" for="mp-defeat-points">Points for defeat
+                        <input id="mp-defeat-points" type="number" min="-9007199254740991" max="-1" step="1" value="-24" required>
+                    </label>
+                    <div class="setup-option">
+                        <label class="mp-field" for="mp-board-size">Board size
+                            <select id="mp-board-size">
+                                <option value="12" selected>144 territories</option>
+                                <option value="16">256 territories</option>
+                                <option value="20">20 × 20</option>
+                                <option value="24">24 × 24</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="mp-field" for="mp-fog-sight">Fog of war sight
+                        <select id="mp-fog-sight">
+                            <option value="small" selected>Small (default)</option>
+                            <option value="medium">Medium</option>
+                            <option value="large">Large</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="mp-province-distribution">Province distribution
+                        <select id="mp-province-distribution">
+                            <option value="legacy" selected>Legacy (grid)</option>
+                            <option value="realistic">Realistic (procedural)</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="mp-province-size-variety">Province size variety
+                        <select id="mp-province-size-variety" disabled>
+                            <option value="same" selected>Same size</option>
+                            <option value="small">Small variety</option>
+                            <option value="medium">Medium variety</option>
+                            <option value="large">Large variety</option>
+                        </select>
+                        <span id="mp-province-size-range">Legacy keeps its existing equal-sized grid.</span>
+                    </label>
+                    <label class="mp-field" for="mp-resource-mode">Resources
+                        <select id="mp-resource-mode">
+                            <option value="8">8 resources (rebel count minus four)</option>
+                            <option value="12">12 resources (rebel count)</option>
+                            <option value="16" selected>16 resources (1 per province)</option>
+                        </select>
+                    </label>
+                    <label><input id="mp-resource-capitals" type="checkbox"> Allow resources in player capitals (always on with 16 resources)</label>
+                    <label><input id="mp-show-resources-to-others" type="checkbox" checked> Show resource balances to other players</label>
+                    <label class="mp-field" for="mp-resource-balance">Resource balance
+                        <select id="mp-resource-balance">
+                            <option value="off">Unbalanced: random chances</option>
+                            <option value="allow-empty">Balanced: allow empty quadrants</option>
+                            <option value="require-all">Balanced: at least one resource per quadrant</option>
+                            <option value="all-100">100%: all resources</option>
+                            <option value="tiered" selected>Unbalanced: 3 at 100%, 5 at 50%, rest at 20% (default)</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="mp-resource-production-interval">Resource production
+                        <select id="mp-resource-production-interval">
+                            <option value="1" selected>Every turn (default)</option>
+                            <option value="2">Every 2 turns (even-numbered turns)</option>
+                            <option value="4">Every 4 turns</option>
+                        </select>
+                    </label>
+                    <label><input id="mp-planning-timer-enabled" type="checkbox" checked> Enable planning timer (per player, each round)</label>
+                    <label><input id="mp-auto-battles" type="checkbox"> Automatically start and proceed through battles (6 seconds each)</label>
+                    <label class="mp-field" for="mp-planning-time">Planning time
+                        <input id="mp-planning-time" type="number" min="1" max="86400" step="1" value="40" required>
+                    </label>
+                    <label class="mp-field" for="mp-planning-time-unit">Time unit
+                        <select id="mp-planning-time-unit">
+                            <option value="minutes">Minutes</option>
+                            <option value="seconds" selected>Seconds</option>
+                        </select>
+                    </label>
+                    <div class="map-preview-controls">
+                        <label class="mp-field" for="mp-map-seed">Map seed
+                            <input id="mp-map-seed" type="text" maxlength="64" placeholder="Generate one or enter a seed">
+                        </label>
+                        <button id="btn-mp-random-seed" class="btn btn-secondary random-seed-button" type="button">Random Seed</button>
+                        <button id="btn-mp-generate-map" class="btn btn-secondary" type="button">🗺️ Generate Map</button>
+                        <div id="mp-map-preview" class="map-preview-grid" role="img" aria-label="Map preview"></div>
+                        <div id="mp-map-preview-status" class="mp-status" aria-live="polite">Generate a map to preview the starting layout.</div>
+                    </div>
+                    <label class="mp-field" for="mp-starting-province-count">Starting provinces per player (except custom placement)
+                        <select id="mp-starting-province-count">
+                            <option value="1" selected>1 (default)</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6">6</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="mp-starting-army">Starting army
+                        <select id="mp-starting-army">
+                            <option value="default" selected>Default: 2 Pawns, 1 Horse, 1 Bishop, 1 King, 1 Queen, 1 Tower</option>
+                            <option value="full">Current: 4 Pawns, 2 Horses, 2 Bishops, 1 King, 1 Queen, 1 Tower</option>
+                        </select>
+                    </label>
+                    <div class="setup-option">
+                        <strong>Unit progression</strong>
+                        <label><input type="radio" name="mp-progression" value="zero" checked> All level 0</label>
+                        <label><input type="radio" name="mp-progression" value="random"> Random levels 1-3</label>
+                    </div>
+                    <label class="mp-field">Starting position
+                        <select id="mp-setup-mode">
+                            <option value="corner">Corner Position</option>
+                            <option value="custom">Custom placement</option>
+                            <option value="random">Random</option>
+                            <option value="agreement" selected>Gentleman's Agreement (default)</option>
+                        </select>
+                    </label>
+                    <div id="mp-custom-options" class="hidden">
+                        <button id="btn-mp-setup" class="btn btn-secondary">Place Pieces / Load Setup</button>
+                        <div id="mp-setup-status" class="mp-status"></div>
+                    </div>
+                    <button id="btn-mp-start" class="btn btn-primary" disabled>▶ Start Game</button>
+                </div>
+                <div id="mp-guest-wait" class="hidden mp-status">Waiting for the host to start the game…</div>
+            </div>
+            <div id="mp-status" class="mp-status"></div>
+            <button id="btn-mp-back" class="btn btn-secondary">⬅ Back</button>
+        </div>
+    </div>
+
+    <div id="starting-position-modal" class="modal-overlay hidden">
+        <div class="modal-card custom-setup-card">
+            <div class="modal-header"><h3>Gentleman's Agreement</h3></div>
+            <div class="modal-body">
+                <p>Choose unclaimed starting provinces; the first is your capital. Click a selected province again to deselect it.
+                    With bots, choose one province per round; completed rounds are locked.
+                    Terrain and resources stay unchanged, including resources in chosen capitals.</p>
+                <div id="starting-position-players" class="player-selection-list"></div>
+                <div id="starting-position-board" class="map-preview-grid starting-position-grid"
+                    role="group" aria-label="Choose starting provinces"></div>
+                <div id="starting-position-status" class="mp-status" aria-live="polite"></div>
+            </div>
+            <button id="btn-confirm-starting-position" class="btn starting-position-confirm" disabled>Good luck, good Sirs!</button>
+            <button id="btn-exit-starting-position" class="btn btn-secondary">Exit / Restart</button>
+        </div>
+    </div>
+
+    <!-- Custom Starting Position Modal -->
+    <div id="custom-setup-modal" class="modal-overlay hidden">
+        <div class="modal-card custom-setup-card">
+            <div class="modal-header">
+                <h3>Place Starting Pieces</h3>
+            </div>
+            <div class="modal-body custom-setup-body">
+                <div id="custom-setup-status">Select a player and piece, then click or tap a territory to place it. Same-player pieces stack.</div>
+                <div class="map-preview-controls">
+                    <label class="mp-field" for="custom-map-seed">Map seed
+                        <input id="custom-map-seed" type="text" maxlength="64" placeholder="Generate one or enter a seed">
+                    </label>
+                    <button id="btn-custom-random-seed" class="btn btn-secondary random-seed-button" type="button">Random Seed</button>
+                    <button id="btn-custom-generate-map" class="btn btn-secondary" type="button">🗺️ Generate Map</button>
+                    <div id="custom-map-preview" class="map-preview-grid" role="img" aria-label="Custom setup map preview"></div>
+                    <div id="custom-map-preview-status" class="mp-status" aria-live="polite">
+                        Generate a map, or start painting a blank sandbox map.
+                    </div>
+                </div>
+                <div id="custom-player-list" class="custom-player-list"></div>
+                <div class="custom-editor-tools">
+                    <label class="mp-field" for="custom-edit-tool">Editor tool
+                        <select id="custom-edit-tool">
+                            <option value="piece">Place pieces (same-player pieces stack)</option>
+                            <option value="erase-piece">Remove pieces</option>
+                            <option value="biome">Paint biome</option>
+                            <option value="resource">Add / update resource</option>
+                            <option value="erase-resource">Remove resources on square</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="custom-biome">Biome
+                        <select id="custom-biome">
+                            <option value="plains">Plains</option>
+                            <option value="forest">Forest</option>
+                            <option value="hill">Hill</option>
+                            <option value="mountain">Mountain</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="custom-resource-type">Resource
+                        <select id="custom-resource-type">
+                            <option value="horse">Horse</option>
+                            <option value="food">Food</option>
+                            <option value="wood">Wood</option>
+                            <option value="metal">Metal</option>
+                            <option value="gold">Gold</option>
+                            <option value="stone">Stone</option>
+                        </select>
+                    </label>
+                    <label class="mp-field" for="custom-resource-chance">Production chance (% / 4 rounds)
+                        <input id="custom-resource-chance" type="number" min="0" max="100" step="any" value="25">
+                    </label>
+                </div>
+                <div class="mp-status">Sandbox: any army composition, terrain, or resource layout, including mountains. With the piece tool selected, click a resource icon to copy its type and chance. Use the resource tool to update it. Multiple resource types may share a square. Erase then repaint to move resources.</div>
+                <div class="custom-piece-list">
+                    <button class="custom-piece-option selected" data-piece-type="p">Pawn</button>
+                    <button class="custom-piece-option" data-piece-type="r">Tower</button>
+                    <button class="custom-piece-option" data-piece-type="n">Horse</button>
+                    <button class="custom-piece-option" data-piece-type="b">Bishop</button>
+                    <button class="custom-piece-option" data-piece-type="q">Queen</button>
+                    <button class="custom-piece-option" data-piece-type="k">King</button>
+                </div>
+                <div id="custom-setup-board" class="custom-setup-board"></div>
+            </div>
+            <div class="custom-setup-actions">
+                <button id="btn-custom-menu" class="btn btn-secondary">Exit to Menu</button>
+                <button id="btn-custom-setup-back" class="btn btn-secondary">Back to Lobby</button>
+                <button id="btn-reset-custom-setup" class="btn btn-secondary">Reset</button>
+                <button id="btn-save-custom-setup" class="btn btn-secondary">Save Setup</button>
+                <button id="btn-load-custom-setup" class="btn btn-secondary">Load Setup</button>
+                <button id="btn-confirm-custom-setup" class="btn btn-primary">Confirm Placement</button>
+            </div>
+            <div id="custom-saved-setup-list" class="saved-setup-list"></div>
+        </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="modal-overlay hidden">
+        <div class="modal-card rules-card" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+            <div class="modal-header">
+                <div>
+                    <h3 id="rules-title">📖 How to play</h3>
+                    <p id="rules-subtitle" class="rules-subtitle">A quick guide, with more detail when you need it.</p>
+                </div>
+                <button id="btn-close-rules" class="btn btn-secondary" type="button" aria-label="Close rules">✕</button>
+            </div>
+            <div class="rules-controls">
+                <div class="rules-control-group" aria-label="Guide language">
+                    <button class="rules-choice" type="button" data-rules-language="en" aria-pressed="true">English</button>
+                    <button class="rules-choice" type="button" data-rules-language="pt" aria-pressed="false">Português</button>
+                </div>
+                <div class="rules-control-group" aria-label="Guide detail">
+                    <button class="rules-choice" type="button" data-rules-level="basic" aria-pressed="true">Quick guide</button>
+                    <button class="rules-choice" type="button" data-rules-level="detailed" aria-pressed="false">Detailed rules</button>
+                </div>
+            </div>
+            <div class="rules-layout">
+                <nav id="rules-chapters" class="rules-chapters" aria-label="Rules chapters"></nav>
+                <div id="rules-content" class="rules-content" tabindex="0" aria-live="polite"></div>
+            </div>
+            <div class="rules-footer">
+                <span id="rules-page-hint"></span>
+                <button id="btn-ack-rules" class="btn btn-primary" type="button">Got it</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory Modal -->
+    <div id="gameover-modal" class="modal-overlay hidden">
+        <div class="modal-card" style="text-align: center;">
+            <div style="font-size: 3rem; margin-bottom: 0.5rem;">🏆</div>
+            <h2 id="gameover-title" style="font-size: 1.5rem;">Player Wins!</h2>
+            <p id="gameover-desc" style="font-size: 0.9rem; color: var(--text-muted);">Objective score reached.</p>
+            <button id="btn-gameover-restart" class="btn btn-primary" style="margin-top: 1rem; padding: 0.75rem;">Play Again</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.js"
+            integrity="sha384-EEWG1PYA07wEJ6H4elS8joZ3gkqvl6aCK2/C7303O5v/px9//3rW+W9xtVMvqVpZ"
+            crossorigin="anonymous"></script>
+    <script src="js/supabase-config.js"></script>
+    <script src="js/supabase-client.js"></script>
+    <script src="js/supabase-relay.js"></script>
+    <script src="js/constants.js"></script>
+    <script src="js/models.js"></script>
+    <script src="js/game-state.js"></script>
+    <script src="js/planning-timer.js"></script>
+    <script src="js/diplomacy-rules.js"></script>
+    <script src="js/objective-rules.js"></script>
+    <script src="js/mission-rules.js"></script>
+    <script src="js/setup-utils.js"></script>
+    <script src="js/map-geometry.js"></script>
+    <script src="js/board-utils.js"></script>
+    <script src="js/resource-purchases.js"></script>
+    <script src="js/mercenaries.js"></script>
+    <script src="js/mercenary-ui.js"></script>
+    <script src="js/capital-rules.js"></script>
+    <script src="js/battle-rules.js"></script>
+    <script src="js/combat-log.js"></script>
+    <script src="js/board-renderer.js"></script>
+    <script src="js/setup-renderer.js"></script>
+    <script src="js/battle-ui.js"></script>
+    <script src="js/allied-resolution.js"></script>
+    <script src="js/status-ui.js"></script>
+    <script src="js/movement-rules.js"></script>
+    <script src="js/siege-rules.js"></script>
+    <script src="js/retreat-rules.js"></script>
+    <script src="js/prisoner-rules.js"></script>
+    <script src="js/province-food.js"></script>
+    <script src="js/planning-rules.js"></script>
+    <script src="js/path-planning.js"></script>
+    <script src="js/plan-renderer.js"></script>
+    <script src="js/board-setup.js"></script>
+    <script src="js/starting-position.js"></script>
+    <script src="js/setup-actions.js"></script>
+    <script src="js/rules-guide.js"></script>
+    <script src="js/private-chat.js"></script>
+    <script src="js/header-toggle.js"></script>
+    <script src="js/board-layout.js"></script>
+    <script src="js/board-navigation.js"></script>
+    <script src="js/bot-observation.js"></script>
+    <script src="js/bot-players.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/multiplayer.js"></script>
+    <!--
+        The game is intentionally loaded with classic scripts instead of a build step.
+        Open this HTML file directly in a browser to run it.
+    -->
+</body>
+</html>

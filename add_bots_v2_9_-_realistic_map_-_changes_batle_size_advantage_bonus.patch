@@ -1,0 +1,227 @@
+Subject: [PATCH] add bots v2.9 - realistic map - changes batle size advantage bonus
+---
+Index: Chesssim/tests/board-layout.js
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Chesssim/tests/board-layout.js b/Chesssim/tests/board-layout.js
+--- a/Chesssim/tests/board-layout.js	(revision c041e30b5fdf1a7439645a325eb1fc55ef7f8011)
++++ b/Chesssim/tests/board-layout.js	(date 1796728558360)
+@@ -48,7 +48,7 @@
+ assert.match(html, /<div class="header-actions">\s*<button id="btn-hide-header"[\s\S]*?<\/button>\s*<button id="btn-board-layout"[^>]*type="button"\s+aria-pressed="true" aria-controls="board-dashboard"/);
+ assert.match(html, /<main class="combat-log-hidden layout-board-left">/);
+ assert.match(html, /id="board-dashboard" class="board-dashboard"/);
+-assert.match(html, /<script src="js\/board-layout\.js"><\/script>/);
++assert.match(html, /<script src="js\/board-layout\.js\?v=[a-f0-9]+"><\/script>/);
+ const css = fs.readFileSync('styles.css', 'utf8');
+ assert.match(css, /@media \(min-width: 851px\)\s*\{[\s\S]*?\.layout-board-left \.board-dashboard\s*\{[^}]*grid-template-columns:[^}]*100vh/);
+ assert.match(css, /\.layout-board-left \.board-wrapper\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*1 \/ 3;/);
+Index: Chesssim/tests/board-navigation.js
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Chesssim/tests/board-navigation.js b/Chesssim/tests/board-navigation.js
+--- a/Chesssim/tests/board-navigation.js	(revision c041e30b5fdf1a7439645a325eb1fc55ef7f8011)
++++ b/Chesssim/tests/board-navigation.js	(date 1796728558377)
+@@ -118,5 +118,5 @@
+ 
+ const html = fs.readFileSync('PaxNonCerta.html', 'utf8');
+ assert.match(html, /id="board-map"[\s\S]*id="board"[\s\S]*id="plan-arrows"[\s\S]*id="movement-animation-layer"[\s\S]*<\/div>\s*<div id="piece-tooltip"[\s\S]*id="siege-prepare-popup"[\s\S]*<svg id="battle-connector"/);
+-assert.match(html, /<script src="js\/board-navigation\.js"><\/script>/);
++assert.match(html, /<script src="js\/board-navigation\.js\?v=[a-f0-9]+"><\/script>/);
+ console.log('Board navigation checks passed.');
+Index: Chesssim/README.md
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Chesssim/README.md b/Chesssim/README.md
+--- a/Chesssim/README.md	(revision c041e30b5fdf1a7439645a325eb1fc55ef7f8011)
++++ b/Chesssim/README.md	(date 1796728594877)
+@@ -269,7 +269,9 @@
+ 
+ ## Free hosting (GitHub Pages)
+ 
+-Push the repository to GitHub, then **Settings → Pages → Deploy from branch → `main` / root**. Share `https://<user>.github.io/<repo>/` (`index.html` redirects to the game). Netlify Drop or Cloudflare Pages work the same way: upload the folder as-is.
++Before publishing changes to CSS or JavaScript, run `node scripts/update-asset-versions.js` and commit the updated `PaxNonCerta.html` along with the changed assets. This gives each local asset a content-based URL so browsers do not mix cached files from different releases. Use `node scripts/update-asset-versions.js --check` to verify the versions.
++
++Push the repository to GitHub, then **Settings → Pages → Deploy from branch → your published branch / root**. Make sure that branch contains all of the changes, including `PaxNonCerta.html`, `styles.css`, and the `js` directory. Share `https://<user>.github.io/<repo>/` (`index.html` redirects to the game). Netlify Drop or Cloudflare Pages work the same way: upload the folder as-is. If an old page remains cached immediately after publishing, reload it once after the deployment finishes.
+ 
+ ## Supabase multiplayer setup
+ 
+Index: Chesssim/tests/header-toggle.js
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Chesssim/tests/header-toggle.js b/Chesssim/tests/header-toggle.js
+--- a/Chesssim/tests/header-toggle.js	(revision c041e30b5fdf1a7439645a325eb1fc55ef7f8011)
++++ b/Chesssim/tests/header-toggle.js	(date 1796728558390)
+@@ -47,7 +47,7 @@
+ const html = fs.readFileSync('PaxNonCerta.html', 'utf8');
+ assert.match(html, /<header id="site-header">[\s\S]*id="btn-hide-header"[\s\S]*<\/header>\s*<button id="btn-show-header"/);
+ assert.match(html, /id="btn-show-header"[^>]*aria-controls="site-header" aria-expanded="false"/);
+-assert.match(html, /<script src="js\/header-toggle\.js"><\/script>/);
++assert.match(html, /<script src="js\/header-toggle\.js\?v=[a-f0-9]+"><\/script>/);
+ const css = fs.readFileSync('styles.css', 'utf8');
+ assert.match(css, /\.hidden\s*\{\s*display:\s*none\s*!important;/);
+ assert.match(css, /\.btn\.show-header\s*\{[^}]*position:\s*fixed;[^}]*right:\s*min\(14rem, 35vw\);[^}]*padding:\s*0\.1rem 0\.35rem;[^}]*font-size:\s*0\.6rem;/);
+Index: Chesssim/PaxNonCerta.html
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Chesssim/PaxNonCerta.html b/Chesssim/PaxNonCerta.html
+--- a/Chesssim/PaxNonCerta.html	(revision c041e30b5fdf1a7439645a325eb1fc55ef7f8011)
++++ b/Chesssim/PaxNonCerta.html	(date 1796728573089)
+@@ -4,7 +4,7 @@
+     <meta charset="UTF-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+     <title>PaxNonCerta</title>
+-    <link rel="stylesheet" href="styles.css">
++    <link rel="stylesheet" href="styles.css?v=49855c24c52b0485">
+ </head>
+ <body>
+ 
+@@ -744,50 +744,50 @@
+     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.js"
+             integrity="sha384-EEWG1PYA07wEJ6H4elS8joZ3gkqvl6aCK2/C7303O5v/px9//3rW+W9xtVMvqVpZ"
+             crossorigin="anonymous"></script>
+-    <script src="js/supabase-config.js"></script>
+-    <script src="js/supabase-client.js"></script>
+-    <script src="js/supabase-relay.js"></script>
+-    <script src="js/constants.js"></script>
+-    <script src="js/models.js"></script>
+-    <script src="js/game-state.js"></script>
+-    <script src="js/planning-timer.js"></script>
+-    <script src="js/diplomacy-rules.js"></script>
+-    <script src="js/objective-rules.js"></script>
+-    <script src="js/mission-rules.js"></script>
+-    <script src="js/setup-utils.js"></script>
+-    <script src="js/map-geometry.js"></script>
+-    <script src="js/board-utils.js"></script>
+-    <script src="js/resource-purchases.js"></script>
+-    <script src="js/mercenaries.js"></script>
+-    <script src="js/mercenary-ui.js"></script>
+-    <script src="js/capital-rules.js"></script>
+-    <script src="js/battle-rules.js"></script>
+-    <script src="js/combat-log.js"></script>
+-    <script src="js/board-renderer.js"></script>
+-    <script src="js/setup-renderer.js"></script>
+-    <script src="js/battle-ui.js"></script>
+-    <script src="js/allied-resolution.js"></script>
+-    <script src="js/status-ui.js"></script>
+-    <script src="js/movement-rules.js"></script>
+-    <script src="js/siege-rules.js"></script>
+-    <script src="js/retreat-rules.js"></script>
+-    <script src="js/prisoner-rules.js"></script>
+-    <script src="js/province-food.js"></script>
+-    <script src="js/planning-rules.js"></script>
+-    <script src="js/path-planning.js"></script>
+-    <script src="js/plan-renderer.js"></script>
+-    <script src="js/board-setup.js"></script>
+-    <script src="js/starting-position.js"></script>
+-    <script src="js/setup-actions.js"></script>
+-    <script src="js/rules-guide.js"></script>
+-    <script src="js/private-chat.js"></script>
+-    <script src="js/header-toggle.js"></script>
+-    <script src="js/board-layout.js"></script>
+-    <script src="js/board-navigation.js"></script>
+-    <script src="js/bot-observation.js"></script>
+-    <script src="js/bot-players.js"></script>
+-    <script src="js/game.js"></script>
+-    <script src="js/multiplayer.js"></script>
++    <script src="js/supabase-config.js?v=e68f82cde71eeca8"></script>
++    <script src="js/supabase-client.js?v=3195959d804f3c4d"></script>
++    <script src="js/supabase-relay.js?v=7b16204e3e1a292f"></script>
++    <script src="js/constants.js?v=5a328058420a9325"></script>
++    <script src="js/models.js?v=ea38262366587fb9"></script>
++    <script src="js/game-state.js?v=b25425ef6a6fc516"></script>
++    <script src="js/planning-timer.js?v=bf350386ce6e8ab3"></script>
++    <script src="js/diplomacy-rules.js?v=0320da3eda989fdd"></script>
++    <script src="js/objective-rules.js?v=2992adabcc0ee728"></script>
++    <script src="js/mission-rules.js?v=aaf3c3ca0eb11eda"></script>
++    <script src="js/setup-utils.js?v=6fe219ac6ed259f3"></script>
++    <script src="js/map-geometry.js?v=b7a33ea9e66c2bfd"></script>
++    <script src="js/board-utils.js?v=513a6631436c715a"></script>
++    <script src="js/resource-purchases.js?v=09a73a8e97101c52"></script>
++    <script src="js/mercenaries.js?v=1ea97a75a1e8eef8"></script>
++    <script src="js/mercenary-ui.js?v=d0c6a72818832a0b"></script>
++    <script src="js/capital-rules.js?v=18a9b3925dc7b6f8"></script>
++    <script src="js/battle-rules.js?v=c08ceb5543bef288"></script>
++    <script src="js/combat-log.js?v=bd28e223cd31ec4b"></script>
++    <script src="js/board-renderer.js?v=fda5329373abcf4d"></script>
++    <script src="js/setup-renderer.js?v=db67564b3753ef9c"></script>
++    <script src="js/battle-ui.js?v=b5e54f1686bbe572"></script>
++    <script src="js/allied-resolution.js?v=4fc9d7cc3d336342"></script>
++    <script src="js/status-ui.js?v=42dcdc99636b40b1"></script>
++    <script src="js/movement-rules.js?v=6ae4c9395e68d89d"></script>
++    <script src="js/siege-rules.js?v=c548799f252bcfb8"></script>
++    <script src="js/retreat-rules.js?v=6a180f932b5d79da"></script>
++    <script src="js/prisoner-rules.js?v=3d52b31464c9e925"></script>
++    <script src="js/province-food.js?v=e936f5a3c160c40e"></script>
++    <script src="js/planning-rules.js?v=9681cf3b6bb355ca"></script>
++    <script src="js/path-planning.js?v=6bf4eeaaa091d7c7"></script>
++    <script src="js/plan-renderer.js?v=11380e9ec07285c5"></script>
++    <script src="js/board-setup.js?v=787ec68a133ece65"></script>
++    <script src="js/starting-position.js?v=96de56a937ab7886"></script>
++    <script src="js/setup-actions.js?v=054de808a833db45"></script>
++    <script src="js/rules-guide.js?v=6f35dbbe1f76e51c"></script>
++    <script src="js/private-chat.js?v=1423adf0e9975918"></script>
++    <script src="js/header-toggle.js?v=af40c69478ee10d6"></script>
++    <script src="js/board-layout.js?v=ea70a2a0d912536e"></script>
++    <script src="js/board-navigation.js?v=cf492c14e298f18f"></script>
++    <script src="js/bot-observation.js?v=9257a0c24ec78c51"></script>
++    <script src="js/bot-players.js?v=3b23873c2ca2fa38"></script>
++    <script src="js/game.js?v=7b0092a44e18c6c4"></script>
++    <script src="js/multiplayer.js?v=21711e53bf3f7c34"></script>
+     <!--
+         The game is intentionally loaded with classic scripts instead of a build step.
+         Open this HTML file directly in a browser to run it.
+Index: Chesssim/scripts/update-asset-versions.js
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Chesssim/scripts/update-asset-versions.js b/Chesssim/scripts/update-asset-versions.js
+new file mode 100644
+--- /dev/null	(date 1796728558350)
++++ b/Chesssim/scripts/update-asset-versions.js	(date 1796728558350)
+@@ -0,0 +1,35 @@
++// Run with --check to verify versions, or without arguments to update them.
++const crypto = require('node:crypto');
++const fs = require('node:fs');
++const path = require('node:path');
++
++const root = path.resolve(__dirname, '..');
++const htmlPath = path.join(root, 'PaxNonCerta.html');
++const html = fs.readFileSync(htmlPath, 'utf8');
++const assets = /(<(?:script\s+src|link\s+rel="stylesheet"\s+href)=")((?:js\/[^"?]+\.js|styles\.css))(?:\?v=[^"]*)?(")/g;
++let count = 0;
++const updated = html.replace(assets, (match, prefix, asset, suffix) => {
++    count++;
++    const hash = crypto.createHash('sha256')
++        .update(fs.readFileSync(path.join(root, asset)))
++        .digest('hex').slice(0, 16);
++    return `${prefix}${asset}?v=${hash}${suffix}`;
++});
++
++if (!count) throw new Error('No local assets found in PaxNonCerta.html');
++if (process.argv.slice(2).some(arg => arg !== '--check')) {
++    throw new Error('Usage: node scripts/update-asset-versions.js [--check]');
++}
++if (process.argv.includes('--check')) {
++    if (html !== updated) {
++        console.error('Asset versions are stale. Run node scripts/update-asset-versions.js and commit PaxNonCerta.html.');
++        process.exitCode = 1;
++    } else {
++        console.log(`Verified ${count} local asset versions.`);
++    }
++} else if (html !== updated) {
++    fs.writeFileSync(htmlPath, updated);
++    console.log(`Updated ${count} local asset versions.`);
++} else {
++    console.log(`All ${count} local asset versions are current.`);
++}
