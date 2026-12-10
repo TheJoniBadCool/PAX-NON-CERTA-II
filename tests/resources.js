@@ -1153,4 +1153,38 @@ assert.equal(state.lastResourceProductionRound, null);
 assert.equal(state.provinceResources.filter(Boolean).length, 0);
 assert.equal(state.resourceCapitals, true);
 assert.equal(state.resourceProductionInterval, 1);
+state.activePlayers = Array.from({ length: 16 }, (_, index) => index < 2);
+state.turnIndex = 0;
+state.eliminated[1] = true;
+api.updatePlayerCards();
+for (let index = 0; index < 16; index++) {
+    const card = elements.get(`card-p${index + 1}`);
+    assert.equal(card.style.display, '', 'Every player slot remains visible');
+    assert.equal(card.inert, index >= 2, 'Only empty slots are non-interactive');
+    assert.equal(card.className.includes('inactive'), index >= 2,
+        'Empty slots have a distinct dimmed style');
+    if (index >= 2) {
+        assert.equal(elements.get(`badge-p${index + 1}`).innerText, 'NO PLAYER');
+        assert(!card.className.includes('active-turn'), 'Empty slots never appear as the active turn');
+    }
+}
+assert(elements.get('card-p1').className.includes('active-turn'));
+assert(elements.get('card-p2').className.includes('eliminated'),
+    'Eliminated players remain distinct from empty slots');
+state.activePlayers[15] = true;
+state.turnIndex = 15;
+api.updatePlayerCards();
+assert(!elements.get('card-p16').inert, 'An occupied slot becomes interactive again');
+assert(elements.get('card-p16').className.includes('active-turn'));
+assert(!elements.get('card-p16').className.includes('inactive'));
+state.activePlayers[15] = false;
+api.updatePlayerCards();
+assert(elements.get('card-p16').inert, 'An emptied slot becomes non-interactive again');
+assert(elements.get('card-p16').className.includes('inactive'));
+const styles = fs.readFileSync('styles.css', 'utf8');
+assert.match(styles, /\.territory-board \.province-resource\s*\{[^}]*font-size:\s*calc\(var\(--piece-font\) \* \.55\)/,
+    'Resource icons use the same board-wide scale as pieces');
+assert.doesNotMatch(styles, /\.territory-board \.province-resource-multiple\s*\{/,
+    'Multiple resource icons keep the same size instead of shrinking');
+
 console.log('Resource distribution, production, fog rendering and private stockpile checks passed.');

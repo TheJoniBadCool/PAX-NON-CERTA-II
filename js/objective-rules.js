@@ -78,10 +78,9 @@ function initializeObjectives(playerIndex = null) {
             const points = 6 + Math.floor(Math.random() * 7);
             objectives.push({ ...objective, points,
                 completed: objective.kind === 'defendor' || objective.kind === 'pacifist' });
-            if (objective.kind === 'defendor') choices.splice(choices.indexOf(choice), 1);
+            choices.splice(choices.indexOf(choice), 1);
             if (objective.kind === 'pacifist') {
                 pacifistAssigned = true;
-                choices.splice(choices.indexOf(choice), 1);
                 const homewrecker = choices.indexOf(homewreckerChoice);
                 if (homewrecker >= 0) choices.splice(homewrecker, 1);
             }

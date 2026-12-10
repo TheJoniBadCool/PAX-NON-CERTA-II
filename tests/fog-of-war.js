@@ -136,9 +136,18 @@ Object.assign(castle.contents[2], { prisonerOf: 2, originalPlayer: 1 });
 state.board[15][15] = castle;
 assert.equal(api.getVisiblePiece(15, 15, 1).contents.length, 1, 'Fogged Towers hide their garrison');
 assert.equal(castle.contents.length, 3, 'Visibility projection does not mutate troops');
+state.board[10][10] = piece(2, 'n');
+state.playerHighlight = { player: 2, viewer: 0 };
 api.renderBoard();
 const square = boardEl.children[255];
 assert.match(square.className, /\bsq-fog\b/);
+assert.match(square.className, /\bsq-player-highlight\b/, 'Public province ownership is highlighted in fog');
+assert(square.children.some(child => child.className.includes('player-piece-highlight')),
+    'A visible fogged Tower is highlighted');
+assert(!boardEl.children[170].children.some(child => child.className.includes('player-piece-highlight')),
+    'A hidden army is never rendered or highlighted');
+assert(!boardEl.children[0].className.includes('sq-player-highlight'),
+    'Unowned provinces are not highlighted');
 assert(square.children.some(child => child.className.includes('territory-gate')));
 for (const badge of ['held-count', 'routed-recovery-badge', 'prisoner-board-badge']) {
     assert(!square.children.some(child => child.className === badge), `Fogged Towers hide ${badge}`);
@@ -159,4 +168,5 @@ state.phase = 'GAME_OVER';
 api.renderBoard();
 assert(boardEl.children.every(cell => !cell.className.includes('sq-fog')));
 assert.equal(api.getVisiblePiece(15, 15, 1), castle, 'Game over reveals the full board');
+assert.equal(state.playerHighlight, null, 'Changing the viewing player clears the local highlight');
 console.log('Graph fog ranges, Bishop inspection, forest concealment, animation and Tower privacy passed');

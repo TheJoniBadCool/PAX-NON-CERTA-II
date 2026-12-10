@@ -1,8 +1,14 @@
-const boardLayoutButton = document.getElementById('btn-board-layout');
+const boardLayoutSelect = document.getElementById('board-layout');
 const boardLayoutMain = document.querySelector('main');
 
-boardLayoutButton.addEventListener('click', () => {
-    const boardLeft = boardLayoutButton.getAttribute('aria-pressed') !== 'true';
-    boardLayoutMain.classList.toggle('layout-board-left', boardLeft);
-    boardLayoutButton.setAttribute('aria-pressed', String(boardLeft));
+function refreshBoardPlayerActions() {
+    if (typeof updateBoardPlayerActions === 'function') updateBoardPlayerActions();
+}
+
+boardLayoutSelect.addEventListener('change', () => {
+    boardLayoutMain.classList.toggle('layout-board-left', boardLayoutSelect.value === 'left');
+    boardLayoutMain.classList.toggle('layout-board-center', boardLayoutSelect.value === 'center');
+    refreshBoardPlayerActions();
 });
+
+if (typeof window !== 'undefined') window.addEventListener('resize', refreshBoardPlayerActions);

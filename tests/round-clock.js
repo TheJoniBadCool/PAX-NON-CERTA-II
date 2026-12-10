@@ -155,18 +155,20 @@ for (const [id, label] of [['btn-finish-plan', 'Commit Plans'], ['btn-clear-plan
     assert.match(button, new RegExp(`title="${label}"`));
     assert.doesNotMatch(button, new RegExp(`>${label}<`), 'Plan buttons have no visible text label');
 }
-assert.match(css, /\.plan-actions\s*\{[^}]*display:\s*grid;[^}]*width:\s*13rem;[^}]*aspect-ratio:\s*1\.15;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+assert.match(css, /\.plan-actions\s*\{[^}]*display:\s*grid;[^}]*width:\s*min\(100%,\s*22rem\);[^}]*container-type:\s*inline-size;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 assert.match(css, /\.plan-controls\s*\{[^}]*display:\s*contents/);
-assert.match(css, /\.plan-actions > \.round-clock\s*\{[^}]*grid-area:\s*1\s*\/\s*1\s*\/\s*4\s*\/\s*-1;[^}]*position:\s*relative/);
+assert.match(css, /\.plan-actions > \.round-clock\s*\{[^}]*grid-area:\s*2\s*\/\s*1\s*\/\s*3\s*\/\s*-1;[^}]*position:\s*relative;[^}]*width:\s*min\(100%,\s*10rem\);[^}]*aspect-ratio:\s*1/);
 assert.match(css, /\.round-clock-face\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%/);
-assert.match(css, /#planning-countdown\s*\{[^}]*font-size:\s*1\.25rem/);
+assert.match(css, /\.round-clock-face\s*\{[^}]*transform:\s*scale\(1\.4\);/,
+    'The clock face is enlarged without changing the layout footprint');
+assert.match(css, /#planning-countdown\s*\{[^}]*font-size:\s*min\(2\.15rem,\s*9cqw\)/);
 for (const [id, row, column] of [
     ['round-clock-status', 1, 1], ['planning-countdown', 1, 2],
     ['btn-finish-plan', 3, 1], ['btn-clear-plan', 3, 2]
 ]) {
     assert.match(css, new RegExp(`#${id}\\s*\\{[^}]*grid-area:\\s*${row}\\s*\\/\\s*${column};`));
 }
-assert.match(css, /\.plan-commit \.plan-action-icon,\s*\.plan-reset \.plan-action-icon\s*\{[^}]*width:\s*1\.75rem;[^}]*height:\s*1\.75rem/);
+assert.match(css, /\.plan-commit \.plan-action-icon,\s*\.plan-reset \.plan-action-icon\s*\{[^}]*width:\s*3rem;[^}]*height:\s*3rem/);
 assert.match(css, /\.board-top-controls\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-assert.match(css, /\.plan-actions\s*\{[^}]*width:\s*min\(100%,\s*13rem\)/);
+assert.match(css, /\.plan-actions\s*\{[^}]*width:\s*min\(100%,\s*22rem\)/);
 console.log('Round clock progression and lifecycle checks passed.');

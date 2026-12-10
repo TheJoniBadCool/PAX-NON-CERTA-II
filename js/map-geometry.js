@@ -62,6 +62,13 @@ function createProvinceCells(size, seed, cells, distribution, variety) {
         }
         return seen.size === ids.length;
     };
+    const aspectRatio = ids => {
+        const rows = ids.map(id => Math.floor(id / size));
+        const columns = ids.map(id => id % size);
+        const width = Math.max(...columns) - Math.min(...columns) + 1;
+        const height = Math.max(...rows) - Math.min(...rows) + 1;
+        return Math.max(width / height, height / width);
+    };
     const cornerIds = [0, size - 1, total - 1, total - size];
     const partition = (ids, provinces) => {
         if (provinces.length === 1) {
@@ -70,6 +77,7 @@ function createProvinceCells(size, seed, cells, distribution, variety) {
         const half = provinces.length / 2;
         const first = provinces.slice(0, half), second = provinces.slice(half);
         const count = first.reduce((sum, province) => sum + targets[province], 0);
+        const candidates = [];
         for (let attempt = 0; attempt < 32; attempt++) {
             const angle = attempt < 24 ? random() * Math.PI : (attempt % 2) * Math.PI / 2;
             const dx = Math.cos(angle), dy = Math.sin(angle);
@@ -78,6 +86,14 @@ function createProvinceCells(size, seed, cells, distribution, variety) {
                 cells[b].center.x * dx - cells[b].center.y * dy || a - b);
             const left = ordered.slice(0, count), right = ordered.slice(count);
             if (!connected(left) || !connected(right)) continue;
+            const rightSet = new Set(right);
+            const sharedBorders = left.reduce((total, id) =>
+                total + cells[id].neighbors.filter(neighbor => rightSet.has(neighbor)).length, 0);
+            const shapeCost = aspectRatio(left) + aspectRatio(right);
+            candidates.push({ left, right, cost: sharedBorders + 4 * shapeCost, tieBreaker: random() });
+        }
+        candidates.sort((a, b) => a.cost - b.cost || a.tieBreaker - b.tieBreaker);
+        for (const { left, right } of candidates) {
             const one = partition(left, first);
             if (!one) continue;
             const two = partition(right, second);
@@ -288,4 +304,5 @@ function positionTerritorySquare(square, r, c, map = getTerritoryMap()) {
     square.style.setProperty('--unit-font', `${cell.unitSize / cell.width * 100}cqw`);
     square.style.setProperty('--piece-width', `${map.pieceSize / cell.width * 100}%`);
     square.style.setProperty('--piece-height', `${map.pieceSize / cell.height * 100}%`);
+    square.style.setProperty('--piece-font', `${map.pieceSize / cell.width * 100}cqw`);
 }

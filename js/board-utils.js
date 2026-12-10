@@ -346,7 +346,6 @@ function renderProvinceResource(square, r, c, resources, size, biomes = gameStat
             square.appendChild(marker);
         } else marker.classList.add('province-resource-multiple');
         sites.push({ resource, province, index });
-        marker.style.setProperty('--resource-count', sites.length);
         const icon = document.createElement('span');
         icon.className = 'resource-map-icon';
         icon.innerHTML = RESOURCE_MAP_SVGS[resource.type];

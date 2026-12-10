@@ -96,6 +96,59 @@ const click = (r, c) => api.handleSquareClick(r, c);
 const button = id => (getElement(id).handlers.click || getElement(id).onclick)();
 
 async function run() {
+    setup(['n']);
+    const other = { id: 'other', player: 2, type: 'n', contents: [api.createUnit(2, 'n', 'other')] };
+    const otherTower = { id: 'other-tower', player: 2, type: 'r',
+        contents: [{ ...api.createUnit(2, 'r', 'other-tower'), gate: [0, 1] }] };
+    api.putPieceAt(0, 0, otherTower);
+    api.putPieceAt(5, 5, other);
+    api.handleSquareClick(5, 5, 2);
+    assert.equal(state.playerHighlight.player, 2, 'The other visible icon on a shared square is selectable');
+    assert(getElement('card-p2').classList.contains('player-highlight'));
+    api.handleSquareClick(5, 5, 1);
+    assert.equal(state.playerHighlight, null, 'Selecting an owned icon clears the highlight');
+    assert.equal(state.selectedSquare.join(), '5,5', 'The owned army remains selectable');
+    api.handleSquareClick(0, 1);
+    assert.equal(state.playerHighlight.player, 2, 'Clicking another player’s province selects its owner');
+    api.handleSquareClick(11, 11);
+    assert.equal(state.playerHighlight, null, 'Clicking an unrelated board area clears the highlight');
+    state.phase = 'COMMITTED';
+    api.handleSquareClick(0, 0, 2);
+    assert.equal(state.playerHighlight.player, 2, 'Highlighting remains available after commitment');
+    state.phase = 'PLANNING';
+    state.selectedSquare = [5, 5];
+    state.validMoves = [[5, 6]];
+    api.putPieceAt(5, 6, { id: 'enemy-destination', player: 2, type: 'n',
+        contents: [api.createUnit(2, 'n', 'enemy-destination')] });
+    api.handleSquareClick(5, 6, 2);
+    assert.equal(state.playerHighlight, null, 'A destination clears the previous highlight');
+    assert.equal(state.plans[0].length, 1, 'A valid enemy destination retains its attack action');
+
+    setup(['n']);
+    api.putPieceAt(11, 11, { id: 'hidden', player: 2, type: 'n',
+        contents: [api.createUnit(2, 'n', 'hidden')] });
+    api.handleSquareClick(11, 11, 2);
+    assert.equal(state.playerHighlight, null, 'A concealed army cannot be selected through the board');
+
+    setup(['n']);
+    const card = getElement('card-p2');
+    card.id = 'card-p2';
+    card.closest = selector => selector === '.player-card' ? card : null;
+    card.matches = () => false;
+    for (const handler of windowHandlers.click) handler({ type: 'click', target: card });
+    assert.equal(state.playerHighlight.player, 2, 'Clicking a player panel highlights the player');
+    const control = { closest: selector => selector === '.player-card' ? card :
+        selector.includes('button') ? control : null };
+    state.playerHighlight = null;
+    for (const handler of windowHandlers.click) handler({ type: 'click', target: control });
+    assert.equal(state.playerHighlight, null, 'Panel controls do not select a player');
+    let prevented = false;
+    for (const handler of windowHandlers.keydown) handler({
+        type: 'keydown', key: 'Enter', target: card, preventDefault() { prevented = true; }
+    });
+    assert.equal(state.playerHighlight.player, 2, 'Player panels are keyboard selectable');
+    assert(prevented);
+
     setup(['p', 'b']);
     const enemy = {
         id: 'enemy', player: 2, type: 'r',

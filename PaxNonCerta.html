@@ -19,8 +19,12 @@
         <div class="header-actions">
             <button id="btn-hide-header" class="btn btn-secondary" type="button"
                 aria-controls="site-header" aria-expanded="true">Hide Header</button>
-            <button id="btn-board-layout" class="btn btn-secondary board-layout-toggle" type="button"
-                aria-pressed="true" aria-controls="board-dashboard" title="Toggle the board-left layout; narrow screens use the stacked layout">Board left layout</button>
+            <select id="board-layout" class="btn btn-secondary board-layout-select"
+                aria-label="Board layout" aria-controls="board-dashboard" title="Choose a board layout; narrow screens use the stacked layout">
+                <option value="left" selected>Board left layout</option>
+                <option value="center">Board center layout</option>
+                <option value="stacked">Stacked layout</option>
+            </select>
             <button id="btn-toggle-combat-log" class="btn btn-secondary log-toggle" type="button"
                 aria-controls="combat-log-panel" aria-expanded="false" aria-label="Show combat log">📜 Show Log</button>
             <button id="btn-edit-names" class="btn btn-secondary hidden" type="button">👤 Names</button>
@@ -66,10 +70,12 @@
                                 </section>
                             </div>
                         </section>
+                        <div id="board-player-actions" class="board-player-actions hidden" aria-label="Player actions"></div>
                         <div class="siege-actions">
                             <button id="btn-force-skip" class="btn btn-amber hidden">⏭️ Skip Disconnected Players</button>
                         </div>
                     </div>
+                    <div class="plan-column">
                     <div class="plan-actions">
                         <div id="round-clock" class="plan-action round-clock" role="group" aria-label="Round clock: round 1 of 12 in the mission cycle; province food decreases after rounds 4, 8, and 12; mercenary purchase opportunities on rounds 3, 6, 9, and 12 in multiplayer; purchases available every round during planning; new missions at the end of each cycle">
                             <svg class="plan-action-icon round-clock-face" viewBox="0 0 100 100" aria-hidden="true">
@@ -126,6 +132,17 @@
                                 <span class="plan-action-icon" aria-hidden="true">✕</span>
                             </button>
                         </div>
+                    </div>
+                    <div class="pending-request-panels">
+                        <section id="pending-trade-warning" class="pending-request-panel" aria-label="Incoming resource exchanges">
+                            <span id="pending-trade-summary" role="status" aria-live="polite">No trade requests</span>
+                            <div id="pending-trade-list"></div>
+                        </section>
+                        <section id="pending-alliance-warning" class="pending-request-panel" aria-label="Incoming alliance requests">
+                            <span id="pending-alliance-summary" role="status" aria-live="polite">No alliance requests</span>
+                            <div id="pending-alliance-list"></div>
+                        </section>
+                    </div>
                     </div>
                 </div>
             <div class="board-wrapper">
@@ -209,8 +226,10 @@
                     <div id="card-p1" class="player-card player-p1 active-turn">
                         <div class="player-card-heading"><span class="player-name">🔴 Player 1 (Red)</span><span class="player-actions"><button type="button" id="private-chat-p1" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p1" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p1" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p1" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p1" class="diplomacy-panel"></div>
-                        <span id="badge-p1" class="status-badge hidden"></span>
-                        <span id="horde-p1" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p1" class="status-badge hidden"></span>
+                            <span id="horde-p1" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p1" class="retreat-row" aria-label="Red retreating units"></div>
                         <div id="dead-p1" class="dead-row" aria-label="Red dead pieces"></div>
                         <div id="prisoners-p1" class="prisoners-row" aria-label="Prisoners held by Red"></div>
@@ -219,8 +238,10 @@
                     <div id="card-p2" class="player-card player-p2">
                         <div class="player-card-heading"><span class="player-name">🔵 Player 2 (Blue)</span><span class="player-actions"><button type="button" id="private-chat-p2" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p2" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p2" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p2" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p2" class="diplomacy-panel"></div>
-                        <span id="badge-p2" class="status-badge hidden"></span>
-                        <span id="horde-p2" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p2" class="status-badge hidden"></span>
+                            <span id="horde-p2" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p2" class="retreat-row" aria-label="Blue retreating units"></div>
                         <div id="dead-p2" class="dead-row" aria-label="Blue dead pieces"></div>
                         <div id="prisoners-p2" class="prisoners-row" aria-label="Prisoners held by Blue"></div>
@@ -229,8 +250,10 @@
                     <div id="card-p3" class="player-card player-p3">
                         <div class="player-card-heading"><span class="player-name">🟢 Player 3 (Green)</span><span class="player-actions"><button type="button" id="private-chat-p3" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p3" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p3" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p3" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p3" class="diplomacy-panel"></div>
-                        <span id="badge-p3" class="status-badge hidden"></span>
-                        <span id="horde-p3" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p3" class="status-badge hidden"></span>
+                            <span id="horde-p3" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p3" class="retreat-row" aria-label="Green retreating units"></div>
                         <div id="dead-p3" class="dead-row" aria-label="Green dead pieces"></div>
                         <div id="prisoners-p3" class="prisoners-row" aria-label="Prisoners held by Green"></div>
@@ -239,8 +262,10 @@
                     <div id="card-p4" class="player-card player-p4">
                         <div class="player-card-heading"><span class="player-name">🟡 Player 4 (Yellow)</span><span class="player-actions"><button type="button" id="private-chat-p4" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p4" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p4" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p4" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p4" class="diplomacy-panel"></div>
-                        <span id="badge-p4" class="status-badge hidden"></span>
-                        <span id="horde-p4" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p4" class="status-badge hidden"></span>
+                            <span id="horde-p4" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p4" class="retreat-row" aria-label="Yellow retreating units"></div>
                         <div id="dead-p4" class="dead-row" aria-label="Yellow dead pieces"></div>
                         <div id="prisoners-p4" class="prisoners-row" aria-label="Prisoners held by Yellow"></div>
@@ -249,8 +274,10 @@
                     <div id="card-p5" class="player-card player-p5">
                         <div class="player-card-heading"><span class="player-name">● Player 5 (Purple)</span><span class="player-actions"><button type="button" id="private-chat-p5" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p5" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p5" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p5" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p5" class="diplomacy-panel"></div>
-                        <span id="badge-p5" class="status-badge hidden"></span>
-                        <span id="horde-p5" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p5" class="status-badge hidden"></span>
+                            <span id="horde-p5" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p5" class="retreat-row" aria-label="Purple retreating units"></div>
                         <div id="dead-p5" class="dead-row" aria-label="Purple dead pieces"></div>
                         <div id="prisoners-p5" class="prisoners-row" aria-label="Prisoners held by Purple"></div>
@@ -259,8 +286,10 @@
                     <div id="card-p6" class="player-card player-p6">
                         <div class="player-card-heading"><span class="player-name">● Player 6 (Orange)</span><span class="player-actions"><button type="button" id="private-chat-p6" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p6" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p6" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p6" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p6" class="diplomacy-panel"></div>
-                        <span id="badge-p6" class="status-badge hidden"></span>
-                        <span id="horde-p6" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p6" class="status-badge hidden"></span>
+                            <span id="horde-p6" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p6" class="retreat-row" aria-label="Orange retreating units"></div>
                         <div id="dead-p6" class="dead-row" aria-label="Orange dead pieces"></div>
                         <div id="prisoners-p6" class="prisoners-row" aria-label="Prisoners held by Orange"></div>
@@ -269,8 +298,10 @@
                     <div id="card-p7" class="player-card player-p7">
                         <div class="player-card-heading"><span class="player-name">● Player 7 (Cyan)</span><span class="player-actions"><button type="button" id="private-chat-p7" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p7" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p7" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p7" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p7" class="diplomacy-panel"></div>
-                        <span id="badge-p7" class="status-badge hidden"></span>
-                        <span id="horde-p7" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p7" class="status-badge hidden"></span>
+                            <span id="horde-p7" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p7" class="retreat-row" aria-label="Cyan retreating units"></div>
                         <div id="dead-p7" class="dead-row" aria-label="Cyan dead pieces"></div>
                         <div id="prisoners-p7" class="prisoners-row" aria-label="Prisoners held by Cyan"></div>
@@ -279,8 +310,10 @@
                     <div id="card-p8" class="player-card player-p8">
                         <div class="player-card-heading"><span class="player-name">● Player 8 (Pink)</span><span class="player-actions"><button type="button" id="private-chat-p8" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p8" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p8" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p8" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p8" class="diplomacy-panel"></div>
-                        <span id="badge-p8" class="status-badge hidden"></span>
-                        <span id="horde-p8" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p8" class="status-badge hidden"></span>
+                            <span id="horde-p8" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p8" class="retreat-row" aria-label="Pink retreating units"></div>
                         <div id="dead-p8" class="dead-row" aria-label="Pink dead pieces"></div>
                         <div id="prisoners-p8" class="prisoners-row" aria-label="Prisoners held by Pink"></div>
@@ -289,8 +322,10 @@
                     <div id="card-p9" class="player-card player-p9">
                         <div class="player-card-heading"><span class="player-name">● Player 9 (Lime)</span><span class="player-actions"><button type="button" id="private-chat-p9" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p9" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p9" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p9" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p9" class="diplomacy-panel"></div>
-                        <span id="badge-p9" class="status-badge hidden"></span>
-                        <span id="horde-p9" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p9" class="status-badge hidden"></span>
+                            <span id="horde-p9" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p9" class="retreat-row" aria-label="Lime retreating units"></div>
                         <div id="dead-p9" class="dead-row" aria-label="Lime dead pieces"></div>
                         <div id="prisoners-p9" class="prisoners-row" aria-label="Prisoners held by Lime"></div>
@@ -299,8 +334,10 @@
                     <div id="card-p10" class="player-card player-p10">
                         <div class="player-card-heading"><span class="player-name">● Player 10 (Indigo)</span><span class="player-actions"><button type="button" id="private-chat-p10" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p10" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p10" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p10" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p10" class="diplomacy-panel"></div>
-                        <span id="badge-p10" class="status-badge hidden"></span>
-                        <span id="horde-p10" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p10" class="status-badge hidden"></span>
+                            <span id="horde-p10" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p10" class="retreat-row" aria-label="Indigo retreating units"></div>
                         <div id="dead-p10" class="dead-row" aria-label="Indigo dead pieces"></div>
                         <div id="prisoners-p10" class="prisoners-row" aria-label="Prisoners held by Indigo"></div>
@@ -309,8 +346,10 @@
                     <div id="card-p11" class="player-card player-p11">
                         <div class="player-card-heading"><span class="player-name">● Player 11 (Brown)</span><span class="player-actions"><button type="button" id="private-chat-p11" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p11" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p11" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p11" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p11" class="diplomacy-panel"></div>
-                        <span id="badge-p11" class="status-badge hidden"></span>
-                        <span id="horde-p11" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p11" class="status-badge hidden"></span>
+                            <span id="horde-p11" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p11" class="retreat-row" aria-label="Brown retreating units"></div>
                         <div id="dead-p11" class="dead-row" aria-label="Brown dead pieces"></div>
                         <div id="prisoners-p11" class="prisoners-row" aria-label="Prisoners held by Brown"></div>
@@ -319,8 +358,10 @@
                     <div id="card-p12" class="player-card player-p12">
                         <div class="player-card-heading"><span class="player-name">● Player 12 (Teal)</span><span class="player-actions"><button type="button" id="private-chat-p12" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p12" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p12" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p12" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p12" class="diplomacy-panel"></div>
-                        <span id="badge-p12" class="status-badge hidden"></span>
-                        <span id="horde-p12" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p12" class="status-badge hidden"></span>
+                            <span id="horde-p12" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p12" class="retreat-row" aria-label="Teal retreating units"></div>
                         <div id="dead-p12" class="dead-row" aria-label="Teal dead pieces"></div>
                         <div id="prisoners-p12" class="prisoners-row" aria-label="Prisoners held by Teal"></div>
@@ -329,8 +370,10 @@
                     <div id="card-p13" class="player-card player-p13">
                         <div class="player-card-heading"><span class="player-name">● Player 13 (Rose)</span><span class="player-actions"><button type="button" id="private-chat-p13" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p13" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p13" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p13" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p13" class="diplomacy-panel"></div>
-                        <span id="badge-p13" class="status-badge hidden"></span>
-                        <span id="horde-p13" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p13" class="status-badge hidden"></span>
+                            <span id="horde-p13" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p13" class="retreat-row" aria-label="Rose retreating units"></div>
                         <div id="dead-p13" class="dead-row" aria-label="Rose dead pieces"></div>
                         <div id="prisoners-p13" class="prisoners-row" aria-label="Prisoners held by Rose"></div>
@@ -339,8 +382,10 @@
                     <div id="card-p14" class="player-card player-p14">
                         <div class="player-card-heading"><span class="player-name">● Player 14 (Sky)</span><span class="player-actions"><button type="button" id="private-chat-p14" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p14" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p14" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p14" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p14" class="diplomacy-panel"></div>
-                        <span id="badge-p14" class="status-badge hidden"></span>
-                        <span id="horde-p14" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p14" class="status-badge hidden"></span>
+                            <span id="horde-p14" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p14" class="retreat-row" aria-label="Sky retreating units"></div>
                         <div id="dead-p14" class="dead-row" aria-label="Sky dead pieces"></div>
                         <div id="prisoners-p14" class="prisoners-row" aria-label="Prisoners held by Sky"></div>
@@ -349,8 +394,10 @@
                     <div id="card-p15" class="player-card player-p15">
                         <div class="player-card-heading"><span class="player-name">● Player 15 (Violet)</span><span class="player-actions"><button type="button" id="private-chat-p15" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p15" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p15" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p15" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p15" class="diplomacy-panel"></div>
-                        <span id="badge-p15" class="status-badge hidden"></span>
-                        <span id="horde-p15" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p15" class="status-badge hidden"></span>
+                            <span id="horde-p15" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p15" class="retreat-row" aria-label="Violet retreating units"></div>
                         <div id="dead-p15" class="dead-row" aria-label="Violet dead pieces"></div>
                         <div id="prisoners-p15" class="prisoners-row" aria-label="Prisoners held by Violet"></div>
@@ -359,8 +406,10 @@
                     <div id="card-p16" class="player-card player-p16">
                         <div class="player-card-heading"><span class="player-name">● Player 16 (Amber)</span><span class="player-actions"><button type="button" id="private-chat-p16" class="private-chat-button hidden" aria-label="Open private chat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor"/><path d="M3 6l9 7 9-7" fill="none" stroke="var(--bg-card)" stroke-width="2"/></svg></button><span id="diplomacy-actions-p16" class="diplomacy-actions"></span></span><span class="player-purchase-actions"><details id="resource-purchases-p16" class="resource-purchases diplomacy-menu hidden"><summary class="diplomacy-button" title="Resource shop" aria-label="Resource shop"><span aria-hidden="true">🛒</span></summary><div id="resource-purchase-options-p16" class="diplomacy-popup resource-purchase-options" aria-label="Available purchases"></div></details></span></div>
                         <div id="diplomacy-p16" class="diplomacy-panel"></div>
-                        <span id="badge-p16" class="status-badge hidden"></span>
-                        <span id="horde-p16" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        <div class="player-status-badges">
+                            <span id="badge-p16" class="status-badge hidden"></span>
+                            <span id="horde-p16" class="horde-badge hidden" role="status">🐪 Horde</span>
+                        </div>
                         <div id="retreat-p16" class="retreat-row" aria-label="Amber retreating units"></div>
                         <div id="dead-p16" class="dead-row" aria-label="Amber dead pieces"></div>
                         <div id="prisoners-p16" class="prisoners-row" aria-label="Prisoners held by Amber"></div>
@@ -445,6 +494,16 @@
                 <button class="btn btn-primary" type="submit">Send proposal</button>
             </div>
         </form>
+    </div>
+
+    <div id="resource-trade-request-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resource-trade-request-title">
+        <div id="resource-trade-request-card" class="modal-card resource-trade-card">
+            <h2 id="resource-trade-request-title">Resource exchange</h2>
+            <div id="resource-trade-request-content"></div>
+            <div class="name-editor-actions">
+                <button id="btn-close-resource-trade-request" class="btn btn-secondary" type="button">Close</button>
+            </div>
+        </div>
     </div>
 
     <div id="player-names-modal" class="modal-overlay hidden">
@@ -741,8 +800,8 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.js"
-            integrity="sha384-EEWG1PYA07wEJ6H4elS8joZ3gkqvl6aCK2/C7303O5v/px9//3rW+W9xtVMvqVpZ"
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+            integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
             crossorigin="anonymous"></script>
     <script src="js/supabase-config.js"></script>
     <script src="js/supabase-client.js"></script>

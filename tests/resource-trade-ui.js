@@ -30,11 +30,20 @@ const elements = {
     'resource-trade-title': {},
     'resource-trade-error': {},
     'resource-trade-amounts': {},
-    'resource-trade-modal': { classList: { remove() {} } }
+    'resource-trade-modal': { classList: { remove() {} } },
+    'resource-trade-request-modal': { classList: { add() {} } },
+    'resource-purchases-p1': { before(button) { elements[button.id] = button; } }
 };
 const document = {
     getElementById(id) { return elements[id]; },
-    querySelectorAll() { return [give, receive]; }
+    querySelectorAll() { return [give, receive]; },
+    createElement() {
+        return {
+            classList: { toggle() {} },
+            addEventListener(name, handler) { this[name] = handler; },
+            setAttribute(name, value) { this[name] = value; }
+        };
+    }
 };
 const state = {
     turnIndex: 0, phase: 'PLANNING', multiplayer: false,
@@ -45,11 +54,12 @@ const context = vm.createContext({
     document, gameState: state, PLAYERS: [{ name: 'Red' }, { name: 'Blue' }],
     RESOURCE_TYPES: [{ key: 'gold', label: 'Gold', icon: 'G' }],
     escapeHtml: value => value,
-    Multiplayer: { isPendingCommit: () => false }
+    Multiplayer: { isPendingCommit: () => false },
+    getPendingResourceTrades: () => []
 });
 vm.runInContext(fs.readFileSync('js/status-ui.js', 'utf8'), context);
-const { show, update } = vm.runInContext(
-    '({ show: showResourceTradeProposal, update: updateResourceTradeAvailability })', context);
+const { show, update, renderButton } = vm.runInContext(
+    '({ show: showResourceTradeProposal, update: updateResourceTradeAvailability, renderButton: renderBroadcastTradeButton })', context);
 
 show(1);
 assert.match(elements['resource-trade-amounts'].innerHTML, /name="give-gold"/);
@@ -77,4 +87,17 @@ state.showResourcesToOthers = true;
 state.resources[1] = null;
 update();
 assert.equal(receive.available.textContent, '/?');
+show(-1);
+assert.equal(elements['resource-trade-title'].innerText, 'Resource exchange with all players');
+assert.equal(receive.available.textContent, '/?', 'Broadcasts cannot show a single recipient stockpile');
+renderButton(1, true);
+const button = elements['broadcast-trade-p1'];
+assert.equal(button['aria-label'], 'Exchange resources with all players');
+assert.equal(button.disabled, false);
+elements['resource-trade-target'].value = '1';
+button.click();
+assert.equal(elements['resource-trade-target'].value, '-1', 'The action button opens a broadcast proposal');
+state.committed[0] = true;
+renderButton(1, true);
+assert(button.disabled, 'Committed players cannot initiate a broadcast');
 console.log('Resource exchange popup availability checks passed.');

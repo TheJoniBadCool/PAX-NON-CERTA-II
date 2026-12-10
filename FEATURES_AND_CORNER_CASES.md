@@ -289,7 +289,12 @@ chess rules.
   Online, committed recipients may reply, but senders must unlock to propose or
   cancel. One proposal may be pending per pair in either direction; multiple deals
   per round are allowed independently of the alliance/war round lock.
-- Requests use the alliance notification flow.
+- Incoming requests highlight the sender's exchange icon; opening it shows the
+  terms and reply buttons above the icon without expanding the player card. If
+  there is insufficient room above, the popup stays within the window. Senders can open
+  the same icon to view or cancel a pending proposal.
+  In a separate panel below the clock, a compact list shows the sender, resources received
+  and given, and accept/decline controls for each incoming exchange.
   All outstanding alliance and exchange requests must be answered before
   resolution. Online timer expiry declines unanswered exchanges; skipping
   disconnected players declines exchanges involving them.
@@ -297,6 +302,17 @@ chess rules.
   pending proposals and their identities; stale/repeated replies cannot transfer
   twice. New games clear proposals. Online terms are visible only to participants
   (and the authoritative host); other guests see only who has a pending request.
+- The **⇄** action beside the shop sends a broadcast to every other active,
+  non-eliminated player, including players with a separate pending exchange.
+  Each sender may have one broadcast pending and may reopen the button to cancel
+  while unlocked. The sender must have the offered resources and any required
+  storage at proposal; recipient stockpiles and storage are checked on acceptance.
+  The host processes replies in order: the first valid acceptance transfers
+  atomically and removes the entire offer. A decline removes only that recipient;
+  the offer ends when all decline. Committed recipients and bots can respond.
+  Broadcasts do not block resolution and expire when it begins or the planning
+  timer expires; skipping a disconnected sender withdraws their offer. Reconnects
+  restore outstanding offers. Recipients see their terms; other guests do not.
 
 ### Terrain
 
@@ -944,8 +960,8 @@ chess rules.
 
 - Each active player receives three randomly assigned permanent
   objectives, drawn from Expansionist, Monopolist, Richest, Powerful, Builder,
-  Homewrecker, Clean dynasty, Plotter, Defendor, and Pacifist. Repetitions are
-  possible except Defendor and Pacifist. Every main objective, including
+  Homewrecker, Clean dynasty, Plotter, Defendor, and Pacifist. The three
+  positive objectives are always distinct. Every main objective, including
   Defendor and Pacifist, is worth +6 to +12 points.
 - Every active player also always has three permanent penalties: losing any
   starting King, losing any starting Queen, and losing their initially assigned

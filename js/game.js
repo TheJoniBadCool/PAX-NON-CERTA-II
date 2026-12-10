@@ -397,6 +397,27 @@
                 document.querySelectorAll('.lucky-cards[open], .player-intel[open]').forEach(panel => { panel.open = false; });
             }
         });
+        function setPlayerHighlight(player) {
+            gameState.playerHighlight = player ? { player, viewer: gameState.turnIndex } : null;
+            for (let i = 0; i < PLAYERS.length; i++) {
+                document.getElementById(`card-p${i + 1}`).classList.toggle('player-highlight', player === i + 1);
+            }
+        }
+        function highlightFromPlayerCard(event) {
+            if (pendingBoardLuckyCard || gameState.phase === 'STARTING_POSITION') return;
+            const card = event.target.closest('.player-card');
+            if (!card || (event.type === 'keydown' && event.target !== card) ||
+                event.target.closest('button, a, input, select, textarea, summary, details, [role="button"]')) return;
+            const player = Number(card.id.match(/^card-p(\d+)$/)?.[1]);
+            if (!gameState.activePlayers[player - 1] || player === gameState.turnIndex + 1) return;
+            if (event.type === 'keydown') event.preventDefault();
+            setPlayerHighlight(player);
+            renderBoard();
+        }
+        window.addEventListener('click', highlightFromPlayerCard);
+        window.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') highlightFromPlayerCard(event);
+        });
         boardEl.addEventListener('click', event => {
             const button = event.target.closest('[data-province-food]');
             if (button && pendingBoardLuckyCard) {
@@ -724,11 +745,13 @@
             gameState.movementPaths = Array.from({ length: PLAYERS.length }, () => []);
             gameState.tracingPathId = null;
             gameState.pendingPathAction = null;
+            gameState.playerHighlight = null;
             gameState.diplomacy = createDiplomacyState();
             gameState.resourceTrades = [];
             gameState.nextResourceTradeId = 1;
             gameState.builderProgress = Array.from({ length: PLAYERS.length }, () => ({ castles: [], resources: [] }));
             document.getElementById('resource-trade-modal').classList.add('hidden');
+            document.getElementById('resource-trade-request-modal').classList.add('hidden');
             gameState.pendingSpoils = null;
             document.getElementById('allied-spoils-modal').classList.add('hidden');
             gameState.selectedSquare = null;
@@ -1309,7 +1332,7 @@
             return queued;
         }
 
-        function handleSquareClick(r, c) {
+        function handleSquareClick(r, c, clickedPlayer = null) {
             if (pendingBoardLuckyCard) {
                 const targets = getPendingBoardLuckyCardTargets();
                 if (!pendingBoardLuckyCard) {
@@ -1335,7 +1358,13 @@
                 applyLuckySelection(luckyBoardTargetValue(pendingBoardLuckyCard.type, matches[0]));
                 return;
             }
-            if (!canEditPlans()) return;
+            if (!canEditPlans()) {
+                if (gameState.phase !== 'STARTING_POSITION') {
+                    highlightBoardPlayer(r, c, clickedPlayer);
+                    renderBoard();
+                }
+                return;
+            }
             if (!pieceTooltip.classList.contains('hidden')) {
                 dismissPieceTooltip();
                 return;
@@ -1350,6 +1379,7 @@
                 getPieceContents(tracedPiece).some(unit => tracedPath.unitIds.includes(unit.id));
             if (!reselectingTrace && gameState.selectedSquare &&
                 gameState.validMoves.some(m => m[0] === r && m[1] === c)) {
+                setPlayerHighlight(null);
                 if (gameState.tracingPathId) {
                     const path = getTracingMovementPath();
                     const units = getPathUnits(path, gameState.turnIndex + 1);
@@ -1371,6 +1401,10 @@
                 handleSquareAction(r, c);
                 return;
             }
+            if (highlightBoardPlayer(r, c, clickedPlayer)) {
+                renderBoard();
+                return;
+            }
             const activePlayerId = gameState.turnIndex + 1;
             const clickedPiece = getVisiblePiece(r, c, activePlayerId);
             if (clickedPiece && !isEliminatedPiece(clickedPiece) && clickedPiece.player === activePlayerId) {
@@ -1387,6 +1421,21 @@
                 hintTextEl.innerText = "Click or tap one of your pieces to select it, then an adjacent target square to act.";
                 renderBoard();
             }
+        }
+
+        function highlightBoardPlayer(r, c, clickedPlayer) {
+            const activePlayer = gameState.turnIndex + 1;
+            const visiblePieces = getVisiblePieces(r, c);
+            const clickedPiece = visiblePieces.find(piece => piece.player === clickedPlayer);
+            const ownPiece = visiblePieces.some(piece => piece.player === activePlayer);
+            const owner = getProvinceOwners(gameState.board)[getProvinceIndex(r, c, gameState.boardSize)];
+            const player = clickedPiece ? clickedPiece.player : ownPiece ? activePlayer : owner;
+            if (player && player !== activePlayer && gameState.activePlayers[player - 1]) {
+                setPlayerHighlight(player);
+                return true;
+            }
+            setPlayerHighlight(null);
+            return false;
         }
 
         function showSiegePreparePopup(r, c) {
@@ -1790,7 +1839,7 @@
                     const target = Number(tradeButton.dataset.target);
                     const action = tradeButton.dataset.tradeAction;
                     if (action === 'propose') showResourceTradeProposal(target);
-                    else Multiplayer.requestResourceTrade(target, action, null, Number(tradeButton.dataset.tradeId));
+                    else if (action === 'view') showResourceTradeRequest(Number(tradeButton.dataset.tradeId), tradeButton);
                     return;
                 }
                 const button = event.target.closest('button[data-diplomacy-action]');
@@ -1803,6 +1852,34 @@
 
         document.getElementById('btn-cancel-resource-trade').addEventListener('click', () => {
             document.getElementById('resource-trade-modal').classList.add('hidden');
+        });
+        const tradeRequestModal = document.getElementById('resource-trade-request-modal');
+        window.addEventListener('resize', () => positionResourceTradeRequest());
+        window.addEventListener('scroll', () => positionResourceTradeRequest(), true);
+        document.getElementById('pending-trade-list').addEventListener('click', async event => {
+            const button = event.target.closest('button[data-trade-action]');
+            if (!button || button.disabled) return;
+            await Multiplayer.requestResourceTrade(Number(button.dataset.target), button.dataset.tradeAction,
+                null, Number(button.dataset.tradeId));
+        });
+        document.getElementById('pending-alliance-list').addEventListener('click', event => {
+            const button = event.target.closest('button[data-diplomacy-action]');
+            if (!button || button.disabled) return;
+            Multiplayer.requestDiplomacy(Number(button.dataset.target), button.dataset.diplomacyAction);
+        });
+        document.getElementById('btn-close-resource-trade-request').addEventListener('click', () => {
+            tradeRequestModal.classList.add('hidden');
+        });
+        document.getElementById('resource-trade-request-content').addEventListener('click', async event => {
+            const button = event.target.closest('button[data-trade-action]');
+            if (!button || button.disabled) return;
+            const tradeId = button.dataset.tradeId;
+            const viewer = tradeRequestModal.dataset.viewer;
+            if (await Multiplayer.requestResourceTrade(Number(button.dataset.target), button.dataset.tradeAction,
+                null, Number(tradeId)) && tradeRequestModal.dataset.tradeId === tradeId &&
+                tradeRequestModal.dataset.viewer === viewer) {
+                tradeRequestModal.classList.add('hidden');
+            }
         });
         document.getElementById('resource-trade-form').addEventListener('input', updateResourceTradeAvailability);
         document.getElementById('resource-trade-form').addEventListener('submit', async event => {

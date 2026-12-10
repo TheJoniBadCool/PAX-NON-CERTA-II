@@ -9,6 +9,7 @@ function element() {
     const handlers = {};
     return {
         innerHTML: '', innerText: '', value: '', checked: false, style: {}, handlers, children: [],
+        parentElement: { append() {} },
         classList: {
             add: value => classes.add(value),
             remove: value => classes.delete(value),
@@ -19,12 +20,13 @@ function element() {
             }
         },
         addEventListener(event, handler) { handlers[event] = handler; },
+        append() {},
         reportValidity() {
             const number = Number(this.value);
             return this.value !== '' && Number.isSafeInteger(number) &&
                 (this.isDefeat ? number < 0 : number > 0);
         },
-        setAttribute() {}, getAttribute() { return 'false'; },
+        setAttribute() {}, removeAttribute() {}, getAttribute() { return 'false'; },
         querySelector() { return element(); }
     };
 }
@@ -438,7 +440,6 @@ async function run() {
     const generatedKinds = new Set();
     const generatedCounts = new Set();
     const generatedPoints = new Set();
-    let sawRepeatedKind = false;
     let randomSeed = 123456;
     context.Math.random = () => {
         randomSeed = (Math.imul(randomSeed, 1664525) + 1013904223) >>> 0;
@@ -459,9 +460,8 @@ async function run() {
             generatedCounts.add(objectives.length);
             const randomObjectives = objectives.slice(0, 3);
             const penalties = objectives.slice(3);
-            if (new Set(randomObjectives.map(objective => objective.kind)).size < randomObjectives.length) {
-                sawRepeatedKind = true;
-            }
+            assert.equal(new Set(randomObjectives.map(objective => objective.kind)).size, 3,
+                'A player cannot receive the same permanent positive objective twice');
             assert(randomObjectives.filter(objective => objective.kind === 'defendor').length <= 1,
                 'Defendor cannot repeat');
             assert(!(randomObjectives.some(objective => objective.kind === 'pacifist') &&
@@ -509,11 +509,19 @@ async function run() {
     context.Math.random = Math.random;
     assert.deepEqual([...generatedCounts], [6]);
     assert.deepEqual([...generatedPoints].sort((a, b) => a - b), [6, 7, 8, 9, 10, 11, 12]);
-    assert(sawRepeatedKind, 'Objective kinds can be repeated');
     for (const kind of ['expansionist', 'monopolist', 'richest', 'army', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist']) {
         assert(generatedKinds.has(kind), `Expected random objective kind ${kind}`);
     }
     assert(!generatedKinds.has('castle-lord'), 'Castle Lord is no longer a random objective');
+
+    start(4);
+    api.initializeObjectives();
+    const otherPlayersObjectives = state.objectives.slice(1).map(objectives => JSON.stringify(objectives));
+    api.initializeObjectives(0);
+    assert.equal(new Set(state.objectives[0].slice(0, 3).map(objective => objective.kind)).size, 3,
+        'Selective objective initialization also avoids duplicates');
+    assert.deepEqual(state.objectives.slice(1).map(objectives => JSON.stringify(objectives)),
+        otherPlayersObjectives, 'Selective objective initialization leaves other players unchanged');
 
     start();
     const pacifist = { kind: 'pacifist', label: 'Pacifist: never attack another player',
@@ -826,6 +834,8 @@ async function run() {
     api.startNewGame([true, false, false, false], setup(1));
     for (let i = 0; i < 50; i++) {
         api.initializeObjectives();
+        assert.equal(new Set(state.objectives[0].slice(0, 3).map(objective => objective.kind)).size, 3,
+            'Single-player setups still receive three distinct objective kinds');
         assert(state.objectives[0].every(objective => objective.kind !== 'homewrecker'),
             'Homewrecker is not assigned without an opponent');
     }
@@ -834,8 +844,11 @@ async function run() {
     state.provinceResources = Array(16).fill(null);
     context.Math.random = () => 0.15;
     api.initializeObjectives();
-    assert(state.objectives[0].slice(0, 3).every(objective => objective.kind === 'monopolist'),
-        'Monopolist remains assignable when the map has no resource sites');
+    assert.equal(state.objectives[0].slice(0, 3).filter(objective =>
+        objective.kind === 'monopolist').length, 1,
+    'Monopolist remains assignable but cannot be repeated');
+    assert.equal(new Set(state.objectives[0].slice(0, 3).map(objective => objective.kind)).size, 3,
+        'Unique objective assignment still fills all three slots');
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0, 'A monopoly with no matching sites cannot be completed');
     context.Math.random = Math.random;
@@ -1125,6 +1138,13 @@ async function run() {
     };
     players[1].name = 'Blue Commander';
     api.renderObjectives();
+    assert.equal(document.getElementById('temporary-objectives-summary').innerText,
+        'Refresh after round 12 · −2 if none succeed (when available)');
+    const previousMissionPoints = state.missionPoints[0];
+    state.missionPoints[0] = 3;
+    api.renderObjectives();
+    assert(!document.getElementById('temporary-objectives-summary').innerText.includes('mission points'));
+    state.missionPoints[0] = previousMissionPoints;
     assert(!document.getElementById('objectives-list').innerHTML.includes('Attack Blue Commander'));
     const temporaryObjectives = document.getElementById('temporary-objectives-list').innerHTML;
     assert(temporaryObjectives.includes('Attack Blue Commander'));

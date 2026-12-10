@@ -40,6 +40,7 @@ function element() {
 
 const elements = new Map();
 const playerColorProperties = new Map();
+const defaultProgression = { value: 'zero', checked: true };
 const document = {
     documentElement: { style: { setProperty: (name, value) => playerColorProperties.set(name, value) } },
     getElementById(id) {
@@ -47,7 +48,13 @@ const document = {
         return elements.get(id);
     },
     createElement() { return element(); },
-    querySelector() { return { value: 'zero' }; },
+    querySelector(selector) {
+        if (selector === 'input[name="mp-progression"]:checked') {
+            return defaultProgression.checked ? defaultProgression : null;
+        }
+        if (selector === 'input[name="mp-progression"][value="zero"]') return defaultProgression;
+        return null;
+    },
     querySelectorAll() { return []; },
     body: element()
 };
@@ -565,7 +572,12 @@ async function run() {
         'Changing balance invalidates the lobby preview');
     document.getElementById('mp-resource-balance').value = 'require-all';
     document.getElementById('mp-resource-balance').handlers.change();
+    defaultProgression.checked = false;
     document.getElementById('btn-mp-generate-map').handlers.click();
+    assert(defaultProgression.checked &&
+        document.getElementById('mp-status').innerText.includes('reset to the default') &&
+        document.getElementById('mp-map-preview-status').innerText.includes('Preview ready'),
+        'An absent progression selection restores the documented default and generates the preview');
     document.getElementById('btn-mp-random-seed').handlers.click();
     assert(document.getElementById('mp-map-seed').value === 'test-seed', 'Random seed fills the lobby seed field');
     assert(document.getElementById('btn-mp-start').disabled, 'Random seed invalidates the lobby preview');
@@ -1104,6 +1116,12 @@ async function run() {
     assert(tradeSync.game.resourceTrades[1].give === undefined &&
         tradeSync.game.resourceTrades[1].receive === undefined, 'Other players never receive private exchange terms');
     state.resourceTrades.pop();
+    assert(await multiplayer.requestResourceTrade(-1, 'propose', { give: { gold: 1 }, receive: {} }),
+        'The host can broadcast independently of a direct exchange');
+    const broadcastSync = JSON.parse(JSON.stringify(guest.sent.filter(message => message.type === 'sync').pop()));
+    assert(broadcastSync.game.resourceTrades.some(trade => trade.to === -1 &&
+        trade.from === 0 && trade.recipients.includes(1) && trade.give.gold === 1),
+        'Broadcast terms and recipients reach the guest');
     guest.emit('data', { type: 'diplomacy', gameId: 99, round: 1, target: 0, action: 'request' });
     guest.emit('data', { type: 'diplomacy', gameId: 1, round: 99, target: 0, action: 'request' });
     assert(ctx.getPendingAllianceRequests().length === 0, 'Stale match and round diplomacy must be ignored');
@@ -1130,6 +1148,8 @@ async function run() {
     assert(await multiplayer.requestResourceTrade(1, 'accept', null, tradeId),
         'A committed host can accept an exchange');
     assert(resolutions === 1 && state.phase === 'RESOLVING', 'Both commitments must resolve once');
+    assert(!state.resourceTrades.some(trade => trade.to === -1),
+        'An unanswered broadcast does not block resolution and expires before it begins');
     assert(state.resources[0].gold === 98 && state.resources[1].gold === 4,
         'Accepted exchanges transfer both full amounts through host-owned unit storage');
     guest.emit('data', { ...tradeMessage, action: 'accept', id: tradeId });
@@ -2195,7 +2215,12 @@ async function run() {
     multiplayer.onGameOver();
     assert(waitingAtEnd.sent.at(-1).type === 'reject' && waitingAtEnd.sent.at(-1).reason.includes('ended'),
         'Waiting players are notified when the game ends');
+    document.getElementById('resource-trade-modal').classList.remove('hidden');
+    document.getElementById('resource-trade-request-modal').classList.remove('hidden');
     multiplayer.onNewGameRequested();
+    assert(document.getElementById('resource-trade-modal').classList.contains('hidden') &&
+        document.getElementById('resource-trade-request-modal').classList.contains('hidden'),
+        'Returning to the lobby closes trade dialogs so they cannot block the map controls');
     assert(document.getElementById('game-room-code').classList.contains('hidden'),
         'Returning to the lobby hides the in-game room code');
 

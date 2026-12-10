@@ -29,6 +29,7 @@ class GameState {
         this.movementPaths = Array.from({ length: PLAYERS.length }, () => []);
         this.tracingPathId = null;
         this.pendingPathAction = null;
+        this.playerHighlight = null;
         this.selectedSquare = null;
         this.validMoves = [];
         this.lockedPieceIds = new Set();
@@ -87,6 +88,17 @@ class GameState {
         this.nextMercenaryAuctionId = 1;
         this.mercenaryPlanRevisions = Array(PLAYERS.length).fill(0);
     }
+}
+
+function getHighlightedPlayer() {
+    const highlight = gameState.playerHighlight;
+    if (!highlight || highlight.viewer !== gameState.turnIndex ||
+        !gameState.activePlayers[highlight.player - 1] ||
+        gameState.phase === 'STARTING_POSITION') {
+        gameState.playerHighlight = null;
+        return null;
+    }
+    return highlight.player;
 }
 
 function readScoreThresholds(prefix = '') {

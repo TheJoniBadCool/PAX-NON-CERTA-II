@@ -46,11 +46,13 @@ function applyDiplomacyAction(actor, target, action) {
 }
 
 function getPendingResourceTrades(recipient = null) {
-    return (gameState.resourceTrades || []).filter(trade => recipient === null || trade.to === recipient);
+    return (gameState.resourceTrades || []).filter(trade => recipient === null ||
+        (trade.to === -1 ? trade.recipients.includes(recipient) : trade.to === recipient));
 }
 
 function hasPendingPlayerRequests(recipient = null) {
-    return getPendingAllianceRequests(recipient).length > 0 || getPendingResourceTrades(recipient).length > 0;
+    return getPendingAllianceRequests(recipient).length > 0 ||
+        getPendingResourceTrades(recipient).some(trade => trade.to !== -1);
 }
 
 function normalizeResourceTradeAmounts(amounts) {
@@ -88,9 +90,13 @@ function prepareResourceTrade(from, to, give, receive) {
 
 function applyResourceTradeAction(actor, target, action, terms = null, id = null) {
     if (isMercenaryActionBlocked(actor + 1)) return 'Finish the mercenary auction or placement first.';
-    if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < PLAYERS.length) ||
-        actor === target) return 'Choose another active player.';
-    if (![actor, target].every(index => gameState.activePlayers[index] && !gameState.eliminated[index])) {
+    const broadcast = target === -1 && (action === 'propose' || action === 'cancel');
+    if (!Number.isInteger(actor) || actor < 0 || actor >= PLAYERS.length ||
+        (!broadcast && (!Number.isInteger(target) || target < 0 || target >= PLAYERS.length || actor === target))) {
+        return 'Choose another active player.';
+    }
+    if (![actor, ...(broadcast ? [] : [target])].every(index =>
+        gameState.activePlayers[index] && !gameState.eliminated[index])) {
         return 'Exchanges are only available between active, non-eliminated players.';
     }
     const initiating = action === 'propose' || action === 'cancel';
@@ -102,7 +108,10 @@ function applyResourceTradeAction(actor, target, action, terms = null, id = null
         return 'Unlock your plan before proposing or cancelling an exchange.';
     }
     if (action === 'propose') {
-        if (getPendingResourceTrades().some(trade =>
+        if (broadcast && getPendingResourceTrades().some(trade => trade.from === actor && trade.to === -1)) {
+            return 'Cancel your pending broadcast exchange first.';
+        }
+        if (!broadcast && getPendingResourceTrades().some(trade =>
             (trade.from === actor && trade.to === target) || (trade.from === target && trade.to === actor))) {
             return 'Answer or cancel the pending exchange with that player first.';
         }
@@ -112,20 +121,36 @@ function applyResourceTradeAction(actor, target, action, terms = null, id = null
         if (!RESOURCE_TYPES.some(({ key }) => give[key] > 0 || receive[key] > 0)) {
             return 'Choose at least one resource to exchange.';
         }
-        const prepared = prepareResourceTrade(actor, target, give, receive);
-        if (prepared.error) return prepared.error;
-        gameState.resourceTrades.push({
-            id: gameState.nextResourceTradeId++, from: actor, to: target, give, receive
-        });
+        if (broadcast) {
+            const recipients = PLAYERS.map((_, index) => index).filter(index => index !== actor &&
+                gameState.activePlayers[index] && !gameState.eliminated[index]);
+            if (!recipients.length) return 'There are no other active players to receive the exchange.';
+            if (!getResourceSpending(actor + 1, give)) {
+                return 'Exchange rejected: you must hold all resources you would give.';
+            }
+            if (RESOURCE_TYPES.some(({ key }) => receive[key] > 0) && !getResourceHolderForPlayer(actor + 1)) {
+                return 'Exchange rejected: you need a capital Castle, King, or Queen to store resources.';
+            }
+            gameState.resourceTrades.push({
+                id: gameState.nextResourceTradeId++, from: actor, to: -1, recipients, give, receive
+            });
+        } else {
+            const prepared = prepareResourceTrade(actor, target, give, receive);
+            if (prepared.error) return prepared.error;
+            gameState.resourceTrades.push({
+                id: gameState.nextResourceTradeId++, from: actor, to: target, give, receive
+            });
+        }
         return null;
     }
     const trade = getPendingResourceTrades().find(entry => entry.id === id &&
         (action === 'cancel' ? entry.from === actor && entry.to === target :
-            entry.from === target && entry.to === actor));
+            entry.from === target && (entry.to === actor ||
+                (entry.to === -1 && entry.recipients.includes(actor)))));
     if (!trade) return 'That exchange proposal is no longer available.';
     if (!['accept', 'decline', 'cancel'].includes(action)) return 'That exchange action is not available.';
     if (action === 'accept') {
-        const prepared = prepareResourceTrade(trade.from, trade.to, trade.give, trade.receive);
+        const prepared = prepareResourceTrade(trade.from, actor, trade.give, trade.receive);
         if (prepared.error) return prepared.error;
         [...prepared.fromSpending, ...prepared.toSpending].forEach(({ store, resource, amount }) => {
             store[resource] -= amount;
@@ -136,6 +161,10 @@ function applyResourceTradeAction(actor, target, action, terms = null, id = null
             RESOURCE_TYPES.forEach(({ key }) => { store[key] = (Number(store[key]) || 0) + amounts[key]; });
         }
         refreshResourceTotals();
+    }
+    if (trade.to === -1 && action === 'decline') {
+        trade.recipients = trade.recipients.filter(index => index !== actor);
+        if (trade.recipients.length) return null;
     }
     gameState.resourceTrades = gameState.resourceTrades.filter(entry => entry !== trade);
     return null;

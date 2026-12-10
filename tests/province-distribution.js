@@ -38,9 +38,18 @@ for (const size of [12, 16, 20, 24]) {
             assert.equal(new Set(provinces).size, 16);
             assert.deepEqual(Array.from(provinces), Array.from(
                 api.createProvinceCells(size, seed, legacy.cells, 'realistic', variety)));
+            let totalAspectRatio = 0;
+            let maximumAspectRatio = 0;
             for (let province = 0; province < 16; province++) {
                 const members = legacy.cells.filter(cell => provinces[cell.id] === province);
                 assert(members.length >= range[0] && members.length <= range[1]);
+                const rows = members.map(cell => Math.floor(cell.id / size));
+                const columns = members.map(cell => cell.id % size);
+                const width = Math.max(...columns) - Math.min(...columns) + 1;
+                const height = Math.max(...rows) - Math.min(...rows) + 1;
+                const aspectRatio = Math.max(width / height, height / width);
+                totalAspectRatio += aspectRatio;
+                maximumAspectRatio = Math.max(maximumAspectRatio, aspectRatio);
                 const seen = new Set([members[0].id]), queue = [members[0].id];
                 for (let i = 0; i < queue.length; i++) {
                     for (const id of legacy.cells[queue[i]].neighbors) {
@@ -52,6 +61,8 @@ for (const size of [12, 16, 20, 24]) {
                 }
                 assert.equal(seen.size, members.length, 'Each province must be shared-edge connected');
             }
+            assert(totalAspectRatio / 16 <= 1.7, 'Provinces should stay compact overall');
+            assert(maximumAspectRatio <= 3, 'No province should be excessively stretched');
             assert.deepEqual([0, size - 1, size ** 2 - 1, size ** 2 - size].map(id =>
                 provinces[id]), [0, 3, 15, 12], 'Corner provinces retain their identities');
         }

@@ -8,7 +8,7 @@ const context = vm.createContext({ console });
     'resource-purchases'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
-    ({ state: gameState, applyResourceTradeAction, getPendingResourceTrades,
+    ({ state: gameState, applyResourceTradeAction, getPendingResourceTrades, hasPendingPlayerRequests,
        refreshResourceTotals, spendPlayerResources,
        resources: RESOURCE_TYPES })`, context);
 const { state } = api;
@@ -31,7 +31,7 @@ function reset() {
 const balances = () => JSON.stringify([state.board, state.retreating, state.resources]);
 
 reset();
-for (const target of [0, -1, 4, '1', null, 1.5]) assert(act(0, target, 'propose', offer()));
+for (const target of [0, 4, '1', null, 1.5]) assert(act(0, target, 'propose', offer()));
 for (const actor of [-1, 4, '0', null, 0.5]) assert(act(actor, 1, 'propose', offer()));
 for (const amounts of [null, [], 5, { unknown: 1 }, { gold: -1 }, { gold: 0.5 },
     { gold: '2' }, { gold: NaN }, { gold: Infinity }, { gold: Number.MAX_SAFE_INTEGER + 1 }]) {
@@ -138,6 +138,49 @@ api.refreshResourceTotals();
 assert.equal(act(0, 1, 'propose', offer()), null, 'Retreating Kings can receive resources without a capital');
 assert.equal(act(1, 0, 'accept'), null);
 assert.equal(holders[1].resourceStockpile.gold, 14);
+
+reset();
+holders[2].resourceStockpile.wood = 0;
+api.refreshResourceTotals();
+assert.equal(act(0, 1, 'propose', offer()), null);
+assert.equal(act(0, -1, 'propose', offer()), null, 'A broadcast is independent of direct trades');
+const broadcast = state.resourceTrades.find(trade => trade.to === -1);
+const broadcastId = broadcast.id;
+assert.deepEqual(Array.from(broadcast.recipients), [1, 2, 3]);
+assert(act(0, -1, 'propose', offer()), 'Only one broadcast per sender');
+assert.equal(api.getPendingResourceTrades(1).length, 2);
+assert.equal(api.getPendingResourceTrades(2).length, 1, 'Even an unaffordable recipient gets the offer');
+assert(api.hasPendingPlayerRequests(), 'The direct exchange still blocks resolution');
+assert.equal(act(0, 1, 'cancel', null, state.resourceTrades[0].id), null);
+assert(!api.hasPendingPlayerRequests(), 'A broadcast does not block resolution');
+assert(act(2, 0, 'accept', null, broadcastId), 'An unaffordable recipient cannot accept');
+assert.equal(act(2, 0, 'decline', null, broadcastId), null);
+assert.equal(api.getPendingResourceTrades(2).length, 0);
+assert.equal(api.getPendingResourceTrades(3).length, 1, 'A decline does not withdraw other offers');
+assert(act(2, 0, 'accept', null, broadcastId), 'A declining recipient cannot accept later');
+assert.equal(act(3, 0, 'accept', null, broadcastId), null);
+const afterBroadcast = balances();
+assert(act(1, 0, 'accept', null, broadcastId), 'Only the first acceptance wins');
+assert.equal(balances(), afterBroadcast, 'A stale acceptance cannot transfer resources');
+assert.equal(state.resources[0].gold, 6);
+assert.equal(state.resources[3].gold, 14);
+
+reset();
+assert.equal(act(0, -1, 'propose', offer()), null);
+const cancelBroadcastId = state.resourceTrades[0].id;
+state.committed[0] = true;
+assert(act(0, -1, 'cancel', null, cancelBroadcastId), 'Committed senders must unlock to cancel');
+state.committed[0] = false;
+assert.equal(act(0, -1, 'cancel', null, cancelBroadcastId), null);
+assert.equal(state.resourceTrades.length, 0);
+
+reset();
+assert(act(0, -1, 'propose', offer({ gold: 11 })), 'A broadcaster must hold what they offer');
+assert(act(0, -1, 'propose', offer({}, {})), 'Empty broadcasts are rejected');
+assert.equal(act(0, -1, 'propose', offer()), null);
+const declinedId = state.resourceTrades[0].id;
+for (const recipient of [1, 2, 3]) assert.equal(act(recipient, 0, 'decline', null, declinedId), null);
+assert.equal(state.resourceTrades.length, 0, 'A broadcast ends when everyone declines');
 
 state.reset();
 assert.equal(state.resourceTrades.length, 0);

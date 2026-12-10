@@ -73,7 +73,16 @@ assert sections["parent"] is by_id("objectives-panel")
 assert by_id("objectives-list")["parent"]["parent"]["parent"] is sections
 assert by_id("temporary-objectives-panel")["parent"] is sections
 actions = by_class("plan-actions")
-assert actions["parent"] is top
+plan_column = by_class("plan-column")
+assert plan_column["parent"] is top
+assert actions["parent"] is plan_column
+request_panels = by_class("pending-request-panels")
+assert request_panels["parent"] is plan_column
+assert by_id("pending-trade-warning")["parent"] is request_panels
+assert by_id("pending-alliance-warning")["parent"] is request_panels
+for panel in ("pending-trade-warning", "pending-alliance-warning"):
+    assert "hidden" not in by_id(panel)["attrs"]["class"].split()
+assert parser.nodes.index(request_panels) > parser.nodes.index(actions)
 assert by_id("round-clock")["parent"] is actions
 controls = by_class("plan-controls")
 assert controls["parent"] is actions
@@ -82,12 +91,34 @@ assert [node["attrs"]["id"] for node in parser.nodes if node["parent"] is cards]
     f"card-p{player}" for player in range(1, 17)
 ]
 for player in range(1, 17):
+    status = by_id(f"badge-p{player}")
+    horde = by_id(f"horde-p{player}")
+    assert status["parent"] is horde["parent"]
+    assert status["parent"]["attrs"].get("class") == "player-status-badges"
+    assert status["parent"]["parent"] is by_id(f"card-p{player}")
     shop = by_id(f"resource-purchases-p{player}")
     group = shop["parent"]
     assert group["attrs"].get("class") == "player-purchase-actions"
     assert group["parent"]["attrs"].get("class") == "player-card-heading"
     assert group["parent"]["parent"] is by_id(f"card-p{player}")
 styles = Path("styles.css").read_text()
+badge_rule = styles.split(".player-status-badges {", 1)[1].split("}", 1)[0]
+assert "display: flex;" in badge_rule and "flex-wrap: wrap;" in badge_rule
+assert ".player-status-badges:not(:has(:not(.hidden))) { display: none; }" in styles
+plan_rule = styles.split(".plan-actions {", 1)[1].split("}", 1)[0]
+assert "width: min(100%, 22rem);" in plan_rule
+assert "grid-template-rows: 3.4rem minmax(0, 1fr) 3.4rem;" in plan_rule
+button_rule = styles.split(".plan-reset .plan-action-icon {", 1)[1].split("}", 1)[0]
+assert "width: 3rem;" in button_rule and "height: 3rem;" in button_rule
+assert "font-size: 2.1rem;" in button_rule
+assert re.search(r"#planning-countdown\s*\{[^}]*font-size:\s*2\.15rem;", styles)
+assert "font-size: 1.2rem;" in styles.split(".plan-controls {", 1)[1].split("}", 1)[0]
+for selector, size in ((".objectives-panel", "0.85rem"),
+                       (".objectives-panel h2", "1rem"),
+                       (".objectives-section h3", "0.9rem"),
+                       (".completed-goals-popup h3", "0.9rem")):
+    rule = styles.split(f"{selector} {{", 1)[1].split("}", 1)[0]
+    assert f"font-size: {size};" in rule, f"Expected readable font size for {selector}"
 assert "flex: 0 0 auto;" in styles.split(".player-purchase-actions {", 1)[1].split("}", 1)[0]
 assert "hidden" in by_id("objectives-panel")["attrs"]["class"].split()
 print("Dashboard layout checks passed.")

@@ -36,7 +36,9 @@ function bindBoardInteractions() {
         const square = getSquare(event);
         if (!square) return;
         const index = Array.prototype.indexOf.call(boardEl.children, square);
-        handleSquareClick(Math.floor(index / gameState.boardSize), index % gameState.boardSize);
+        const army = event.target.closest('.territory-army');
+        handleSquareClick(Math.floor(index / gameState.boardSize), index % gameState.boardSize,
+            army ? Number(army.dataset.player) : null);
     });
     boardEl.addEventListener('contextmenu', event => {
         event.preventDefault();
@@ -83,6 +85,7 @@ function renderBoard() {
     prepareTerritoryBoard(boardEl);
     const provinceOwners = getProvinceOwners(gameState.board);
     const visibility = getFogVisibility();
+    const highlightedPlayer = getHighlightedPlayer();
     const currentPlans = gameState.plans[gameState.turnIndex];
     const luckyTargets = typeof getPendingBoardLuckyCardTargets === 'function'
         ? getPendingBoardLuckyCardTargets() : [];
@@ -101,6 +104,7 @@ function renderBoard() {
             if (provinceOwner) sqClass += ` zone-p${provinceOwner}`;
 
             square.className = sqClass;
+            if (highlightedPlayer && provinceOwner === highlightedPlayer) square.classList.add('sq-player-highlight');
             positionTerritorySquare(square, r, c);
             square.title = `${biome[0].toUpperCase()}${biome.slice(1)} · ${coordsToNotation(r, c)}`;
             if (!visibility[r][c]) square.title += ' · Fog of war';
@@ -181,6 +185,8 @@ function renderBoard() {
                 const displayedUnit = contents.find(unit => unit.type === piece.type && !isPrisoner(unit)) ||
                     contents.find(unit => unit.type === piece.type) || contents[0];
                 pieceWrapper.className = `${getUnitDisplayClass(displayedUnit, piece.player)} territory-army`;
+                pieceWrapper.setAttribute('data-player', String(piece.player));
+                if (piece.player === highlightedPlayer) pieceWrapper.classList.add('player-piece-highlight');
                 const routedUnits = contents.filter(unit => getRoutedStacks(unit) > 0);
                 const canViewContents = piece.player === gameState.turnIndex + 1 ||
                     gameState.phase === 'GAME_OVER' ||

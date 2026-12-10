@@ -48,9 +48,13 @@ Open `PaxNonCerta.html` directly in a modern browser. No installation, server, o
 
 Use **Hide Header** to remove the top bar and move the game up; **Show Header** restores it.
 
-The default layout places the board on the left with controls and player panels on the right, growing the board up to the viewport height when space permits. Use **Board left layout** in the header to switch to or from the stacked dashboard. Narrow screens retain the stacked layout; the choice is local to the current page and does not affect other players. If the header is hidden, use **Show Header** to access the layout button.
+The default layout places the board in the center, objectives and missions on the left, and the round clock, planning timer, and plan controls on the right. Each side has eight player panels below its controls, arranged in four rows of two: players 1–8 on the left and 9–16 on the right, numbered left-to-right within each row, from bottom to top. All sixteen panels remain visible; empty slots are darkened and non-interactive. The board grows up to the viewport height when space permits. Use the **Board layout** selector in the header to choose the stacked dashboard, board-left layout, or centered board. Narrow screens retain the stacked layout; the choice is local to the current page and does not affect other players. If the header is hidden, use **Show Header** to access the layout selector.
+
+Player panels have a fixed height and scroll when their information does not fit. Their widths adapt to the available space. In the board-left and centered layouts, panels have equal row heights and align with the board's bottom edge. Space is reserved beside the board for wider controls, so the board can be smaller on narrower screens; the objectives and planning controls can also scroll on shorter screens.
 
 Click or tap to select pieces and their destinations, or to place pieces in custom setup. Right-click a piece to open its unit list; on mobile, hold it for half a second instead. Clicking your catapult or besieged tower also opens that list, with its siege action alongside. When the catapult's assault timer reaches 0, choose **Storm Castle** in its unit list to queue an assault, including on even-numbered rounds.
+
+Click another player's visible piece, Tower, province, or player panel to highlight their provinces, visible pieces, and panel. Fog and forest concealment remain unchanged. Click another board area to clear the highlight, or another player to switch it. A valid move or attack destination keeps its normal action instead.
 
 On the game board, use the mouse wheel or a trackpad pinch to zoom around the pointer. Pan a zoomed board with the middle mouse button, a two-finger trackpad scroll, or by clicking and then clicking again and dragging; on a touchscreen, pinch with two fingers. Scroll-device detection is approximate: Ctrl+scroll always zooms if a mouse wheel or trackpad is misidentified. Navigation affects only your local board, not the page or other players.
 
@@ -74,7 +78,7 @@ Starting positions offer **Corner Position**, **Custom placement**, **Random** (
 
 With multiplayer bots, agreement proceeds one province per player per round. Bots first choose random unclaimed food provinces for their capitals, falling back to any unclaimed province if none remain; then each human chooses. In later rounds, each bot randomly selects an unclaimed province connected to its territory by shared edges, or as close as possible, before humans choose. Bot choices are not determined by the map seed. Completed rounds are locked; all humans must choose before the next bot round, and confirm after the final round. Disconnected players must reconnect to make their choices.
 
-The clock beside **Commit Plans** shows the current round in the 12-round mission cycle, from 1/12 to 12/12. It fills one slice each round (not each player's commitment), regardless of the resource-production interval, then clears for the next cycle. Grain bags with downward arrows mark the rounds after which province food decreases, and the scroll marks the mission refresh after round 12. Small sword-and-coin icons mark multiplayer mercenary purchase opportunities on slices 3, 6, 9, and 12. Its tooltip also reports resource-production timing. New games reset it.
+The clock beside **Commit Plans** shows the current round in the 12-round mission cycle, from 1/12 to 12/12. It fills one slice each round (not each player's commitment), regardless of the resource-production interval, then clears for the next cycle. Grain bags with downward arrows mark the rounds after which province food decreases, and the scroll marks the mission refresh after round 12. Small sword-and-coin icons mark multiplayer mercenary purchase opportunities on slices 3, 6, 9, and 12. Its tooltip also reports resource-production timing. New games reset it. Incoming resource exchanges and alliance requests appear in separate side-by-side panels beneath the clock; these panels remain visible when empty and scroll when their contents exceed their fixed height. Requests can be accepted or declined there, including after committing plans.
 
 During unlocked planning on any round, open an owned Castle's unit list to recruit a Pawn or Horse using the plus beside the Tower, upgrade the Castle with the wall beneath it, or buy armour using the shield beneath a non-Tower unit. The selected Castle receives recruits, subject to the once-per-province limit. Right-click or long-press a resource site in an owned province to upgrade its production once for 2 Stone, 2 Wood, 2 Food, and 1 Gold; its popup shows its chance and current output of 1/2 or 2/2. These purchases are also available in the shopping-cart dropdown beside your player-card diplomacy controls, along with Lucky Cards. Unavailable actions are disabled; hover, focus, or tap their requirements to see colored stockpile/required counts and eligibility conditions. The cart is highlighted during unlocked planning; online, the highlight disappears when you commit and returns if you unlock.
 
@@ -177,8 +181,8 @@ with colored player balls, separated by `|` when wars are present. The gray
 handshake remains visible even when there are no allies. During planning,
 the button next to another player's name opens **Declare War** / **Request Allegiance**;
 the current relationship is grayed out and unselectable. Incoming requests highlight
-and gently pulse the sender's card (static highlight with reduced motion). Accept or decline online
-requests on the sender's card. Each pair allows only one initiation per round,
+the sender's diplomacy button; click it to accept or decline in the adjacent popup.
+Each pair allows only one initiation per round,
 including declined requests; Reset Plans and unlocking do not undo diplomacy.
 
 Committed players can still answer requests, and resolution waits until
@@ -226,16 +230,30 @@ transfers nothing and leaves the proposal available to decline. Accepted exchang
 are immediate and cannot be undone by Reset Plans. Received resources go to the
 capital Castle, or the player's King then Queen if there is no capital.
 
-Recipients accept or decline on the sender's highlighted card, even while
-committed. Senders can cancel, but must unlock to propose or cancel. Unanswered exchanges
+The sender's exchange icon is highlighted for incoming requests; click it to
+view the proposal above the icon and accept or decline, even while committed.
+If there is not enough room above, the popup stays within the window. Senders can open
+their pending exchange from the same icon and cancel it, but must unlock to propose or cancel. Unanswered exchanges
 block resolution; timer expiry and skipping disconnected participants decline
 them. Each pair can have one pending exchange, with multiple completed deals per
 round independently of alliance/war locks. Reconnecting preserves requests; new
-games clear them. Terms stay private to participants and the authoritative host.
+games clear them. In a separate panel below the clock, incoming exchanges show the sender's
+color, resources received (↓) and given (↑), and accept/decline buttons.
+Terms stay private to participants and the authoritative host.
+
+The **⇄** button beside Lucky Cards, mercenaries, and the shop sends one
+broadcast exchange to every other active, non-eliminated player. It is
+independent of individual exchanges; a player can have one broadcast pending
+at a time and can reopen the button to cancel it. The sender must hold the
+offered resources when proposing; recipients need not be able to afford the
+request until they accept. The first valid acceptance completes the exchange
+and withdraws the offer from everyone else. A decline affects only that
+recipient. Broadcasts are optional, do not block resolution, and expire when
+the round resolves or the planning timer expires. Bots may respond as usual.
 
 ## Objectives
 
-Each active player receives **three randomly assigned permanent objectives** from ten types; repeats are possible except for Defendor and Pacifist. Every main objective, including Defendor and Pacifist, is worth +6 to +12 points. **Expansionist** requires a sole lead in provinces, **Richest** a sole lead in gold, and **Powerful** a sole lead in living combat units. These lead objectives are stealable: ties or losing the lead revoke their points. Eliminated players do not compete; armies include retreating units but exclude Towers and prisoners. **Monopolist** randomly assigns two distinct resource types and requires control of every province containing a site of either type. If either assigned type has no sites, the objective cannot be completed. Different players can complete monopolies for different resource pairs at the same time. **Builder** requires personally upgrading three Castles and three resource sites. Progress is shown as separate Castle and resource counters and remains credited even if you later lose them. **Homewrecker** scores while its named opponent is a Horde with no Towers, regardless of who took them or whether the opponent is eliminated; regaining a Tower revokes the reward. It is not assigned without an active opponent. **Plotter** names an active opponent whose starting King and Queen must both be dead or held prisoner by you; all duplicate royals of either type must meet that condition, and a royal held by someone else does not count. It is not assigned if no opponent starts with both a King and Queen. Objective points update at round end with their conditions rather than accumulating repeatedly. Losing a starting King, starting Queen, or capital applies a permanent −6-point penalty each.
+Each active player receives **three randomly assigned permanent objectives** from ten types; all three positive objectives are distinct. Every main objective, including Defendor and Pacifist, is worth +6 to +12 points. **Expansionist** requires a sole lead in provinces, **Richest** a sole lead in gold, and **Powerful** a sole lead in living combat units. These lead objectives are stealable: ties or losing the lead revoke their points. Eliminated players do not compete; armies include retreating units but exclude Towers and prisoners. **Monopolist** randomly assigns two distinct resource types and requires control of every province containing a site of either type. If either assigned type has no sites, the objective cannot be completed. Different players can complete monopolies for different resource pairs at the same time. **Builder** requires personally upgrading three Castles and three resource sites. Progress is shown as separate Castle and resource counters and remains credited even if you later lose them. **Homewrecker** scores while its named opponent is a Horde with no Towers, regardless of who took them or whether the opponent is eliminated; regaining a Tower revokes the reward. It is not assigned without an active opponent. **Plotter** names an active opponent whose starting King and Queen must both be dead or held prisoner by you; all duplicate royals of either type must meet that condition, and a royal held by someone else does not count. It is not assigned if no opponent starts with both a King and Queen. Objective points update at round end with their conditions rather than accumulating repeatedly. Losing a starting King, starting Queen, or capital applies a permanent −6-point penalty each.
 
 **Pacifist** is assigned to at most one player and is never paired with Homewrecker. It starts completed and is worth its assigned +6 to +12 points. Attacking a visible stationary player or starting a siege on their Tower permanently removes the points. Fighting rebels, defending (including a sally), simultaneous collisions and swaps, and encountering enemies concealed by fog or forest do not fail it. Towers remain visible even when their garrisons are concealed.
 
