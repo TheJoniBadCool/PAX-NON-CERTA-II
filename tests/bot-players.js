@@ -459,6 +459,21 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
 }
 {
     const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'homewrecker-army', player: 1, type: 'p',
+        contents: [{ id: 'homewrecker-pawn', type: 'p' }, { id: 'homewrecker-horse', type: 'n' }] }];
+    state.board[4][3] = [{ id: 'near-rebel', player: 0, type: 'r',
+        contents: [{ id: 'near-rebel-tower', type: 'r', castleId: 'near-rebel-tower', gate: [0, 1] }] }];
+    state.board[4][5] = [{ id: 'target-castle', player: 2, type: 'r',
+        contents: [{ id: 'target-tower', type: 'r', castleId: 'target-tower', gate: [0, -1] }] }];
+    state.objectives = [{ kind: 'homewrecker', targetPlayer: 2, points: 10 }];
+    const order = bots.plan(state).find(entry => entry.pieceId === 'homewrecker-army');
+    assert(order && order.to[0] === 4 && order.to[1] === 5,
+        'Homewrecker bots prioritize the named opponent castle over opportunistic rebel castles');
+}
+{
+    const state = fixture();
     state.board[1][1][0].contents.push({ id: 'executioner-captive', type: 'q', prisonerOf: 1 });
     state.objectives = [{ kind: 'executioner', points: 5 }];
     assert(bots.plan(state).some(order => order.unitId === 'executioner-captive' &&

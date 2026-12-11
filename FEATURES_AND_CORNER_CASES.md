@@ -114,6 +114,8 @@ chess rules.
   enemies to scout for a named mission target. Executioner bots pursue favorable
   visible battles against active players and execute held prisoners when that
   does not conflict with a higher-priority mission; rebel units do not count.
+  Homewrecker bots prioritize castles held by their named opponent over
+  opportunistic castle targets.
   Bots evaluate visible combat using the battle rules, conservatively estimating hidden units and hill
   defence, and avoid treating an uninspectable castle garrison as empty. Their
   own besiegers are considered together when evaluating a siege assault.

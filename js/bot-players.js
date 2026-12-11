@@ -152,8 +152,11 @@ const BotPlayers = (() => {
                 (distance(view, square, mission.square) === 0 ||
                     piece.contents.some(unit => unit.castleId === mission.castleId)))) continue;
             let weight = piece.player === REBEL_PLAYER_ID ? 22 : 14;
-            if (view.objectives.some(objective => objective.kind === 'expansionist' ||
-                objective.kind === 'homewrecker' && objective.targetPlayer === piece.player)) weight += 8;
+            if (view.objectives.some(objective => objective.kind === 'expansionist')) weight += 8;
+            const homewrecker = view.objectives.filter(objective =>
+                objective.kind === 'homewrecker' && objective.targetPlayer === piece.player);
+            if (homewrecker.length) weight += Math.max(8, ...homewrecker.map(objective =>
+                (Number.isFinite(objective.points) ? objective.points : 4) * 2));
             const resource = view.provinceResources?.[province(view, square)];
             const resourceTypes = (Array.isArray(resource) ? resource : resource ? [resource] : [])
                 .map(site => site.type);
