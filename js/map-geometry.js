@@ -218,6 +218,124 @@ function getTerritoryMap(size = gameState.boardSize, seed = gameState.mapSeed,
     return territoryMapCache.get(key);
 }
 
+const riverDisplayMapCache = new WeakMap();
+
+function getRiverDisplayMap(map, biomes) {
+    if (!biomes) return map;
+    const riverIds = map.cells.filter(cell =>
+        biomes[Math.floor(cell.id / map.size)]?.[cell.id % map.size] === 'river').map(cell => cell.id);
+    if (!riverIds.length) return map;
+    const key = riverIds.join(',');
+    const cached = riverDisplayMapCache.get(map);
+    if (cached?.key === key) return cached.map;
+
+    const rivers = new Set(riverIds);
+    const vertexKey = ([x, y]) => `${Math.round(x * 1e7)},${Math.round(y * 1e7)}`;
+    const vertices = new Map();
+    const polygons = map.cells.map(cell => cell.polygon.map(point => {
+        const key = vertexKey(point);
+        if (!vertices.has(key)) vertices.set(key, { point: [...point], cells: [] });
+        const vertex = vertices.get(key);
+        vertex.cells.push(cell.id);
+        return vertex;
+    }));
+    const axes = new Map();
+    riverIds.forEach(id => {
+        const cell = map.cells[id];
+        // The principal axis treats upstream and downstream as the same direction.
+        let xx = 0, xy = 0, yy = 0;
+        cell.neighbors.filter(other => rivers.has(other)).forEach(other => {
+            const center = map.cells[other].center;
+            const dx = center.x - cell.center.x, dy = center.y - cell.center.y;
+            const length = Math.hypot(dx, dy);
+            xx += dx * dx / (length * length);
+            xy += dx * dy / (length * length);
+            yy += dy * dy / (length * length);
+        });
+        if (xx + yy === 0) return;
+        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        axes.set(id, [Math.cos(angle), Math.sin(angle)]);
+    });
+    const iconEdgeMargin = 0.75 * map.pieceSize / 1.84;
+    const validPolygon = id => {
+        const polygon = polygons[id], center = map.cells[id].center;
+        for (let i = 0; i < polygon.length; i++) {
+            const a = polygon[i].point, b = polygon[(i + 1) % polygon.length].point;
+            const c = polygon[(i + 2) % polygon.length].point;
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            if (Math.hypot(dx, dy) < 1e-6 ||
+                dx * (c[1] - b[1]) - dy * (c[0] - b[0]) < -1e-8 ||
+                dx * (center.y - a[1]) - dy * (center.x - a[0]) <
+                    iconEdgeMargin * (Math.abs(dx) + Math.abs(dy))) return false;
+        }
+        return true;
+    };
+    for (let iteration = 0; iteration < 16; iteration++) {
+        for (const vertex of vertices.values()) {
+            const [x, y] = vertex.point;
+            let moveX = 0, moveY = 0, count = 0;
+            for (const id of vertex.cells) {
+                const axis = axes.get(id);
+                if (!axis) continue;
+                const polygon = polygons[id];
+                const projections = polygon.map(({ point }) => [
+                    point[0] * axis[0] + point[1] * axis[1],
+                    -point[0] * axis[1] + point[1] * axis[0]
+                ]);
+                const along = projections.map(point => point[0]);
+                const across = projections.map(point => point[1]);
+                if (Math.max(...along) - Math.min(...along) >=
+                    2 * (Math.max(...across) - Math.min(...across))) continue;
+                const center = map.cells[id].center;
+                const distance = -(x - center.x) * axis[1] + (y - center.y) * axis[0];
+                moveX += distance * axis[1] * 0.15;
+                moveY -= distance * axis[0] * 0.15;
+                count++;
+            }
+            if (!count) continue;
+            moveX /= count;
+            moveY /= count;
+            if (x < 1e-7 || x > map.size - 1e-7) moveX = 0;
+            if (y < 1e-7 || y > map.size - 1e-7) moveY = 0;
+            let scale = 1;
+            while (scale >= 1 / 64) {
+                vertex.point = [x + moveX * scale, y + moveY * scale];
+                if (vertex.cells.every(validPolygon)) break;
+                scale /= 2;
+            }
+            if (scale < 1 / 64) vertex.point = [x, y];
+        }
+    }
+
+    const cells = map.cells.map(cell => {
+        const polygon = polygons[cell.id].map(vertex => vertex.point);
+        const left = Math.min(...polygon.map(point => point[0]));
+        const top = Math.min(...polygon.map(point => point[1]));
+        const width = Math.max(...polygon.map(point => point[0])) - left;
+        const height = Math.max(...polygon.map(point => point[1])) - top;
+        const center = cell.center;
+        const clearance = Math.min(...polygon.map((a, index) => {
+            const b = polygon[(index + 1) % polygon.length];
+            return ((b[0] - a[0]) * (center.y - a[1]) - (b[1] - a[1]) * (center.x - a[0])) /
+                Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }));
+        const unitSize = Math.min(0.98, ...polygon.map((a, index) => {
+            const b = polygon[(index + 1) % polygon.length];
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            return 1.84 * (dx * (center.y - a[1]) - dy * (center.x - a[0])) /
+                (Math.abs(dx) + Math.abs(dy));
+        }));
+        return { ...cell, polygon, left, top, width, height, clearance, unitSize };
+    });
+    const borders = map.borders.map(border => ({
+        ...border, from: vertices.get(vertexKey(border.from)).point,
+        to: vertices.get(vertexKey(border.to)).point
+    }));
+    const result = { ...map, cells, borders, pieceSize: Math.min(...cells.map(cell => cell.unitSize)) };
+    riverDisplayMapCache.set(map, { key, map: result });
+    return result;
+}
+
 function getTerritoryNeighbors(r, c, map = getTerritoryMap()) {
     return map.cells[r * map.size + c].neighbors.map(id => [Math.floor(id / map.size), id % map.size]);
 }
@@ -289,8 +407,13 @@ function prepareTerritoryBoard(container, map = getTerritoryMap()) {
     container.style.setProperty('--territory-borders', `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
 }
 
+function getTerritoryPieceSize(cell, map) {
+    return Math.min(cell.unitSize, map.pieceSize * 1.5);
+}
+
 function positionTerritorySquare(square, r, c, map = getTerritoryMap()) {
     const cell = map.cells[r * map.size + c];
+    const pieceSize = getTerritoryPieceSize(cell, map);
     square.style.left = `${cell.left / map.size * 100}%`;
     square.style.top = `${cell.top / map.size * 100}%`;
     square.style.width = `${cell.width / map.size * 100}%`;
@@ -302,7 +425,7 @@ function positionTerritorySquare(square, r, c, map = getTerritoryMap()) {
     square.style.setProperty('--unit-width', `${cell.unitSize / cell.width * 100}%`);
     square.style.setProperty('--unit-height', `${cell.unitSize / cell.height * 100}%`);
     square.style.setProperty('--unit-font', `${cell.unitSize / cell.width * 100}cqw`);
-    square.style.setProperty('--piece-width', `${map.pieceSize / cell.width * 100}%`);
-    square.style.setProperty('--piece-height', `${map.pieceSize / cell.height * 100}%`);
+    square.style.setProperty('--piece-width', `${pieceSize / cell.width * 100}%`);
+    square.style.setProperty('--piece-height', `${pieceSize / cell.height * 100}%`);
     square.style.setProperty('--piece-font', `${map.pieceSize / cell.width * 100}cqw`);
 }

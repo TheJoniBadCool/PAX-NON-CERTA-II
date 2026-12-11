@@ -89,14 +89,14 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
                     isDead ? '<b class="battle-unit-marker dead">✕</b>' :
                     isRetreating ? '<b class="battle-unit-marker retreat">⚑</b>' : '';
                 const routed = getRoutedStats(unit);
-                const label = escapeHtml(isPrisoner(unit) || isMercenary(unit) ? `${getUnitName(unit)} · ${getUnitStats(unit)}${isRetreating ? ' · retreating' : ''}` :
-                    `${getUnitName(unit)} · XP +${Math.round(experienceBonus * 100)}% · armour +${Math.round(armourBonus * 100)}% · winner casualty ${winnerCasualtyOdds}% · defeated capture ${loserCasualtyOdds}%${routed ? ` · ${routed}` : ''}${isCaptured ? ' · captured' : isDead ? ' · casualty' : isRetreating ? ' · retreating' : ''}`);
+                const label = escapeHtml(isPrisoner(unit) || isMercenary(unit) ? `${getUnitDisplayName(unit)} · ${getUnitStats(unit)}${isRetreating ? ' · retreating' : ''}` :
+                    `${getUnitDisplayName(unit)} · XP +${Math.round(experienceBonus * 100)}% · armour +${Math.round(armourBonus * 100)}% · winner casualty ${winnerCasualtyOdds}% · defeated capture ${loserCasualtyOdds}%${routed ? ` · ${routed}` : ''}${isCaptured ? ' · captured' : isDead ? ' · casualty' : isRetreating ? ' · retreating' : ''}`);
                 return `<span class="battle-unit ${getUnitDisplayClass(unit, candidate.members ? unit.player : candidate.player)}" role="img" tabindex="0" title="${label}" aria-label="${label}">
-                    ${PIECE_SVGS[getUnitType(unit)]}${prisonerChain(unit)}${mercenaryBadge(unit)}${marker}
+                    ${PIECE_SVGS[getUnitType(unit)]}${pawnWeaponBadge(unit)}${prisonerChain(unit)}${mercenaryBadge(unit)}${marker}
                 </span>`;
             })
             .join('');
-        const names = entry.contents.map(getUnitName).join(', ');
+        const names = entry.contents.map(getUnitDisplayName).join(', ');
         const stats = [
             battleStat('♟', entry.stackSize, `Stack ${entry.stackSize} counted units · ${names}`),
             battleStat('⚔', `${entry.totalBonus > 0 ? '+' : ''}${Math.round(entry.totalBonus * 100)}%`,
@@ -105,8 +105,11 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
             entry.experienceBonus ? battleStat('★', `+${Math.round(entry.experienceBonus * 100)}%`, `XP +${Math.round(entry.experienceBonus * 100)}% · +5% per level`) : '',
             entry.armourBonus ? battleStat('🛡', `+${Math.round(entry.armourBonus * 100)}%`, `Armour +${Math.round(entry.armourBonus * 100)}% · +5% per level`) : '',
             entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average per-unit penalty subtracted from total battle bonus; also reduces casualty strength`) : '',
+            entry.riverTransitionPenalty ? battleStat('⛵', `-${Math.round(entry.riverTransitionPenalty * 100)}%`, 'Embarking or disembarking units incur a 20% win-odds penalty, weighted by their share of fighting units.') : '',
             entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% added to total battle bonus; also increases casualty strength`) : '',
             entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. Only the increase over the original +10%/+5% bonus affects win odds, not casualty odds.`) : '',
+            entry.matchupBonus ? battleStat('⚔️', `+${Math.round(entry.matchupBonus * 100)}%`,
+                `Pawn and Cavalry matchup bonus: +${Math.round(entry.matchupBonus * 100)}% to this side’s win odds only.`) : '',
             entry.moralBonus ? battleStat('🗣', `+${Math.round(entry.moralBonus * 100)}%`, `Moral: +${Math.round(entry.moralBonus * 100)}% battle bonus from Inspiring Speech; affects winner odds only.`) : '',
             entry.towerDefenderBonus > 1
                 ? battleStat('♜', `+${Math.round((entry.towerDefenderBonus - 1) * 100)}%`,
@@ -142,11 +145,11 @@ function renderCaptureChoices() {
         row.className = 'capture-choice';
         const icon = document.createElement('span');
         icon.className = `battle-unit ${getUnitDisplayClass(unit, unit.player)}`;
-        icon.innerHTML = PIECE_SVGS[unit.type];
-        icon.title = getUnitName(unit);
+        icon.innerHTML = PIECE_SVGS[unit.type] + pawnWeaponBadge(unit);
+        icon.title = getUnitDisplayName(unit);
         row.appendChild(icon);
         const name = document.createElement('span');
-        name.innerText = getUnitName(unit);
+        name.innerText = getUnitDisplayName(unit);
         row.appendChild(name);
         ['keep', 'execute'].forEach(fate => {
             const button = document.createElement('button');

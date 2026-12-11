@@ -28,8 +28,34 @@ function removePieceAt(r, c, id) {
     setPiecesAt(r, c, getPiecesAt(r, c).filter(piece => piece.id !== id));
 }
 
-function putPieceAt(r, c, piece) {
-    setPiecesAt(r, c, [...getPiecesAt(r, c).filter(other => other.player !== piece.player), piece]);
+function putPieceAt(r, c, piece, origins = null) {
+    const groups = new Map();
+    getPieceContents(piece).forEach(unit => {
+        const transit = unit.riverTransit;
+        const key = isRiverTransitioning(unit) && gameState.biomes?.[r]?.[c] !== 'river'
+            ? transit.boatId : '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(unit);
+    });
+    if (!groups.size) groups.set('', []);
+    const replacements = [...groups].map(([key, contents]) =>
+        groups.size === 1 && (!key || key === piece.id) ? piece : ({
+            ...piece,
+            id: key || origins?.find(origin => origin.pieceId &&
+                contents.some(unit => origin.ids.includes(unit.id)))?.pieceId ||
+                (groups.has(piece.id) ? `${piece.id}::land` : piece.id),
+            type: getMergedPieceType(contents),
+            contents
+        }));
+    const ids = new Set(replacements.map(entry => entry.id));
+    const kinds = new Set(groups.keys());
+    const retained = getPiecesAt(r, c).filter(other => {
+        if (other.player !== piece.player) return true;
+        const transit = getPieceContents(other).find(isRiverTransitioning)?.riverTransit;
+        const key = transit && gameState.biomes?.[r]?.[c] !== 'river' ? transit.boatId : '';
+        return !ids.has(other.id) && !kinds.has(key);
+    });
+    setPiecesAt(r, c, [...retained, ...replacements]);
 }
 
 function arePlayersAllied(a, b) {
@@ -47,8 +73,25 @@ function getUnitType(unit) {
     return typeof unit === 'string' ? unit : unit.type;
 }
 
+function getPawnWeaponName(unit) {
+    const weapon = typeof unit === 'string' ? null : unit.pawnWeapon;
+    return getUnitType(unit) === 'p' && Object.prototype.hasOwnProperty.call(PAWN_WEAPON_NAMES, weapon)
+        ? PAWN_WEAPON_NAMES[weapon] : '';
+}
+
+function pawnWeaponBadge(unit) {
+    const name = getPawnWeaponName(unit);
+    if (!name) return '';
+    return `<span class="pawn-weapon-icon" title="${name} pawn" aria-label="${name} pawn" role="img">${PAWN_WEAPON_SVGS[unit.pawnWeapon]}</span>`;
+}
+
 function getUnitName(unit) {
     return typeof unit === 'string' ? unit : unit.name;
+}
+
+function getUnitDisplayName(unit) {
+    const weapon = getPawnWeaponName(unit);
+    return weapon ? `${weapon} Pawn (${getUnitName(unit)})` : getUnitName(unit);
 }
 
 function isPrisoner(unit) {
@@ -57,6 +100,10 @@ function isPrisoner(unit) {
 
 function isMercenary(unit) {
     return Boolean(unit.mercenaryCompany);
+}
+
+function isRiverTransitioning(unit) {
+    return ['embarking', 'disembarking', 'arrival'].includes(unit.riverTransit?.phase);
 }
 
 function mercenaryBadge(unit) {

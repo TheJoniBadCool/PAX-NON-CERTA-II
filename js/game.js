@@ -383,7 +383,7 @@
             }
         });
         window.addEventListener('click', event => {
-            document.querySelectorAll('.lucky-cards[open], .player-intel[open]').forEach(panel => {
+            document.querySelectorAll('.lucky-cards[open], .resource-purchases[open], .player-intel[open]').forEach(panel => {
                 if (!panel.contains(event.target)) panel.open = false;
             });
         });
@@ -394,7 +394,7 @@
                     hintTextEl.innerText = 'Lucky Card target selection cancelled.';
                     renderBoard();
                 }
-                document.querySelectorAll('.lucky-cards[open], .player-intel[open]').forEach(panel => { panel.open = false; });
+                document.querySelectorAll('.lucky-cards[open], .resource-purchases[open], .player-intel[open]').forEach(panel => { panel.open = false; });
             }
         });
         function setPlayerHighlight(player) {
@@ -762,6 +762,7 @@
             gameState.pendingTransfer = null;
             gameState.retreating = Array.from({ length: PLAYERS.length }, () => []);
             gameState.deadPieces = Array.from({ length: PLAYERS.length }, () => []);
+            gameState.executionCounts = Array(PLAYERS.length).fill(0);
             gameState.sieges = [];
             gameState.pendingCapture = null;
             gameState.captureRecipient = null;
@@ -940,7 +941,11 @@
             let starting;
             try {
                 starting = createStartingBoard(
-                    gameState.activePlayers, gameState.boardSize, seed, gameState.customSetupBoard);
+                    gameState.activePlayers, gameState.boardSize, seed, gameState.customSetupBoard,
+                    gameState.progressionMode, gameState.resourceMode, gameState.resourceBalance,
+                    gameState.resourceCapitals, null, gameState.startingPosition, gameState.startingArmy,
+                    gameState.startingProvinceCount, gameState.provinceDistribution,
+                    gameState.provinceSizeVariety, gameState.riversEnabled);
             } catch (error) {
                 if (!(error instanceof ResourceBalanceError || error instanceof ProvinceGenerationError)) throw error;
                 document.getElementById('custom-map-preview-status').innerText = error.message;
@@ -1010,8 +1015,8 @@
             btnSallyOut.hidden = true;
             pieceTooltipUnits.innerHTML = getPieceContents(piece).map(unit => {
                 const eligible = eligibleIds.has(unit.id);
-                const label = `${getUnitName(unit)}: ${eligible ? 'Upgrade armour for free' : 'Not eligible for a free armour upgrade'}`;
-                return `<span class="held-piece-entry"><span class="held-piece-top"><button type="button" class="held-piece-button ${getUnitDisplayClass(unit, player)}${eligible ? ' lucky-upgrade-target' : ''}" data-lucky-armour-unit="${escapeHtml(unit.id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${eligible ? '' : ' disabled'}>${PIECE_SVGS[unit.type]}${prisonerChain(unit)}${mercenaryBadge(unit)}</button></span>${!isPrisoner(unit) ? `<span class="unit-levels">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]} 🛡️${getUnitLevel(unit, 'armour')}</span>` : ''}</span>`;
+                const label = `${getUnitDisplayName(unit)}: ${eligible ? 'Upgrade armour for free' : 'Not eligible for a free armour upgrade'}`;
+                return `<span class="held-piece-entry"><span class="held-piece-top"><button type="button" class="held-piece-button ${getUnitDisplayClass(unit, player)}${eligible ? ' lucky-upgrade-target' : ''}" data-lucky-armour-unit="${escapeHtml(unit.id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${eligible ? '' : ' disabled'}>${PIECE_SVGS[unit.type]}${pawnWeaponBadge(unit)}${prisonerChain(unit)}${mercenaryBadge(unit)}</button></span>${!isPrisoner(unit) ? `<span class="unit-levels">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]} 🛡️${getUnitLevel(unit, 'armour')}</span>` : ''}</span>`;
             }).join('');
             pendingBoardLuckyCard.unitSquare = [r, c];
             hintTextEl.innerText = 'Choose a highlighted unit to upgrade its armour. Press Escape to cancel.';
@@ -1126,7 +1131,8 @@
         });
 
         function showPieceTooltip(r, c, square) {
-            const piece = getPieceAt(r, c, gameState.turnIndex + 1);
+            const piece = getPieceByIdAt(r, c, gameState.selectedPieceId) ||
+                getPieceAt(r, c, gameState.turnIndex + 1);
             if (!piece) return;
             if (isEliminatedPiece(piece) || piece.player !== gameState.turnIndex + 1 || !canEditPlans()) {
                 pieceTooltip.classList.add('hidden');
@@ -1154,7 +1160,7 @@
             pieceTooltipUnits.innerHTML = contents
                 .map((unit, index) => `<span class="held-piece-entry${getUnitType(unit) === 'r' && !isPrisoner(unit) ? ' held-tower-entry' : ''}"><span class="held-piece-top">
                     ${getUnitType(unit) === 'r' && !isPrisoner(unit) ? `<button type="button" class="castle-recruit-button" data-recruit-index="${index}" aria-label="Recruit units">+</button>` : ''}
-                    <button class="held-piece-button ${getUnitDisplayClass(unit, piece.player)}${pendingIndices.has(index) ? ' pending' : ''}${unit.type === 'r' ? ' disabled' : ''}" data-held-index="${index}" title="${getUnitName(unit)}: ${unit.type === 'r' ? 'Tower' : 'Unmerge'}" aria-label="${getUnitName(unit)}">${PIECE_SVGS[unit.type]}${prisonerChain(unit)}${mercenaryBadge(unit)}</button>
+                    <button class="held-piece-button ${getUnitDisplayClass(unit, piece.player)}${pendingIndices.has(index) ? ' pending' : ''}${unit.type === 'r' ? ' disabled' : ''}" data-held-index="${index}" title="${getUnitDisplayName(unit)}: ${unit.type === 'r' ? 'Tower' : 'Unmerge'}" aria-label="${getUnitDisplayName(unit)}">${PIECE_SVGS[unit.type]}${pawnWeaponBadge(unit)}${prisonerChain(unit)}${mercenaryBadge(unit)}</button>
                     </span>
                     ${!isPrisoner(unit) ? `<span class="unit-levels" title="${escapeHtml(`${getUnitName(unit)} · ${getUnitStats(unit)}`)}">
                         <span class="experience-level">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]}</span> 🛡️${getUnitLevel(unit, 'armour')}${getRoutedStacks(unit) ? ` · ⚑${getRoutedStacks(unit)} (${unit.routedUntilRound - gameState.round})` : ''}
@@ -1251,10 +1257,11 @@
                     event.stopPropagation();
                     const unit = contents[Number(button.dataset.recruitIndex)];
                     const target = `castle:${unit.id}`;
-                    recruitOptions.innerHTML = ['horse', 'pawn'].map(action =>
-                        renderPurchaseControl(piece.player, action, target, `Recruit ${action}`,
+                    recruitOptions.innerHTML = ['horse', ...Object.keys(PAWN_PURCHASE_OPTIONS)].map(action =>
+                        renderPurchaseControl(piece.player, action, target,
+                            action === 'horse' ? 'Recruit horse' : `Recruit ${PAWN_PURCHASE_OPTIONS[action].label}`,
                             `recruit-purchase-button ${getUnitDisplayClass(unit, piece.player)}`,
-                            `${PIECE_SVGS[action === 'horse' ? 'n' : 'p']}<span class="recruit-plus">+</span>`)).join('');
+                            `${PIECE_SVGS[action === 'horse' ? 'n' : 'p']}${action === 'horse' ? '' : pawnWeaponBadge({ type: 'p', pawnWeapon: PAWN_PURCHASE_OPTIONS[action].pawnWeapon })}<span class="recruit-plus">+</span>`)).join('');
                     recruitOptions.classList.toggle('hidden');
                     if (!recruitOptions.classList.contains('hidden')) {
                         recruitOptions.classList.toggle('opens-above',
@@ -1280,7 +1287,7 @@
             btnCancelSiege.hidden = true;
             btnSallyOut.hidden = true;
             pieceTooltipUnits.innerHTML = getPieceContents(piece).map(unit =>
-                `<span class="held-piece-entry"><span class="held-piece-top"><span class="held-piece-button inspected-unit ${getUnitDisplayClass(unit, piece.player)}" title="${escapeHtml(`${getUnitName(unit)} · ${getUnitStats(unit)}`)}" aria-label="${escapeHtml(getUnitName(unit))}">${PIECE_SVGS[unit.type]}${prisonerChain(unit)}${mercenaryBadge(unit)}</span></span>${!isPrisoner(unit) ? `<span class="unit-levels">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]} 🛡️${getUnitLevel(unit, 'armour')}</span>` : ''}</span>`
+                `<span class="held-piece-entry"><span class="held-piece-top"><span class="held-piece-button inspected-unit ${getUnitDisplayClass(unit, piece.player)}" title="${escapeHtml(`${getUnitDisplayName(unit)} · ${getUnitStats(unit)}`)}" aria-label="${escapeHtml(getUnitDisplayName(unit))}">${PIECE_SVGS[unit.type]}${pawnWeaponBadge(unit)}${prisonerChain(unit)}${mercenaryBadge(unit)}</span></span>${!isPrisoner(unit) ? `<span class="unit-levels">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]} 🛡️${getUnitLevel(unit, 'armour')}</span>` : ''}</span>`
             ).join('');
             positionPieceTooltip(r, c, boardEl.children[r * gameState.boardSize + c]);
         }
@@ -1332,7 +1339,7 @@
             return queued;
         }
 
-        function handleSquareClick(r, c, clickedPlayer = null) {
+        function handleSquareClick(r, c, clickedPlayer = null, clickedPieceId = null) {
             if (pendingBoardLuckyCard) {
                 const targets = getPendingBoardLuckyCardTargets();
                 if (!pendingBoardLuckyCard) {
@@ -1390,7 +1397,8 @@
                     else handleSquareAction(r, c);
                     return;
                 }
-                const source = getPieceAt(...gameState.selectedSquare, gameState.turnIndex + 1);
+                const source = getPieceByIdAt(...gameState.selectedSquare, gameState.selectedPieceId) ||
+                    getPieceAt(...gameState.selectedSquare, gameState.turnIndex + 1);
                 const target = getVisiblePiece(r, c, gameState.turnIndex + 1);
                 if (!gameState.selectedHeldPiece && source && !getSiegeForAttacker(source.id) &&
                     target && !arePlayersFriendly(target.player, source.player) &&
@@ -1406,7 +1414,8 @@
                 return;
             }
             const activePlayerId = gameState.turnIndex + 1;
-            const clickedPiece = getVisiblePiece(r, c, activePlayerId);
+            const clickedPiece = getVisiblePieces(r, c, activePlayerId)
+                .find(piece => piece.id === clickedPieceId) || getVisiblePiece(r, c, activePlayerId);
             if (clickedPiece && !isEliminatedPiece(clickedPiece) && clickedPiece.player === activePlayerId) {
                 cancelPieceMovementPaths(clickedPiece, activePlayerId);
                 selectBoardPiece(r, c, clickedPiece);
@@ -1457,10 +1466,11 @@
             positionBoardPopup(siegePopup, anchor, true);
         }
 
-        function handleSquarePopup(r, c) {
+        function handleSquarePopup(r, c, pieceId = null) {
             if (!canEditPlans()) return;
             const player = gameState.turnIndex + 1;
-            const piece = getPieceAt(r, c, player);
+            const selected = pieceId && getPieceByIdAt(r, c, pieceId);
+            const piece = selected?.player === player ? selected : getPieceAt(r, c, player);
             if (piece) {
                 if (isEliminatedPiece(piece)) return;
                 selectBoardPiece(r, c, piece);
@@ -1487,7 +1497,8 @@
             }
 
             gameState.selectedSquare = [r, c];
-            gameState.validMoves = getValidMovesForPiece(r, c);
+            gameState.selectedPieceId = clickedPiece.id;
+            gameState.validMoves = getValidMovesForPiece(r, c, clickedPiece.id);
             gameState.selectedHeldPiece = null;
             hintTextEl.innerText = clickedPiece.type === 'r'
                 ? (isPawnRestTurn() && pieceContainsPawn(clickedPiece)
@@ -1498,6 +1509,8 @@
                 : `Selected ${PLAYERS[clickedPiece.player - 1].name} ${getPieceLabel(clickedPiece.type)} at ${coordsToNotation(r, c)}. Click or tap an adjacent target to act; right-click or long-press for the unit list.`;
             if (isPlayerImmobilized(clickedPiece.player)) {
                 hintTextEl.innerText = `Stop Sign: your pieces are immobilized through round ${gameState.immobilizedUntilRound[clickedPiece.player - 1]}.`;
+            } else if (getPieceContents(clickedPiece).some(isRiverTransitioning)) {
+                hintTextEl.innerText = 'This boat is boarding or disembarking and cannot move this round.';
             }
             renderBoard();
         }
@@ -1537,7 +1550,8 @@
             }
 
             if (gameState.selectedHeldPiece) {
-                const sourcePiece = getPieceAt(...gameState.selectedHeldPiece.from, activePlayerId);
+                const sourcePiece = getPieceByIdAt(...gameState.selectedHeldPiece.from,
+                    gameState.selectedHeldPiece.sourceId);
                 if (!sourcePiece || sourcePiece.id !== gameState.selectedHeldPiece.sourceId) {
                     gameState.selectedHeldPiece = null;
                     gameState.selectedSquare = null;
@@ -1558,7 +1572,10 @@
                     hintTextEl.innerText = "A Tower must be attacked by the whole stack containing a Pawn, not an unmerged unit.";
                     return;
                 }
-                if (clickedPiece && clickedPiece.player === activePlayerId) {
+                if (clickedPiece && clickedPiece.player === activePlayerId &&
+                    !getPieceContents(clickedPiece).some(isRiverTransitioning) &&
+                    !isRiverEmbarkation(gameState.selectedHeldPiece.from, [r, c]) &&
+                    !isRiverDisembarkation(gameState.selectedHeldPiece.from, [r, c])) {
                     gameState.pendingTransfer = {
                         sourcePiece,
                         heldPiece: { ...gameState.selectedHeldPiece },
@@ -1589,7 +1606,8 @@
             }
 
             const [fromR, fromC] = gameState.selectedSquare;
-            const pieceToMove = getPieceAt(fromR, fromC, activePlayerId);
+            const pieceToMove = getPieceByIdAt(fromR, fromC, gameState.selectedPieceId) ||
+                getPieceAt(fromR, fromC, activePlayerId);
             const targetPiece = getVisiblePiece(r, c, activePlayerId);
             const currentPlans = gameState.plans[gameState.turnIndex];
             if (!pieceToMove) {
@@ -1645,6 +1663,9 @@
             }
 
             if (targetPiece && targetPiece.player === activePlayerId &&
+                !getPieceContents(targetPiece).some(isRiverTransitioning) &&
+                !isRiverEmbarkation([fromR, fromC], [r, c]) &&
+                !isRiverDisembarkation([fromR, fromC], [r, c]) &&
                 !currentPlans.some(p => !p.prisonerAction && p.from[0] === r && p.from[1] === c)) {
                 gameState.pendingMerge = {
                     from: [fromR, fromC],
@@ -1838,7 +1859,7 @@
                 if (tradeButton && !tradeButton.disabled) {
                     const target = Number(tradeButton.dataset.target);
                     const action = tradeButton.dataset.tradeAction;
-                    if (action === 'propose') showResourceTradeProposal(target);
+                    if (action === 'propose') showResourceTradeProposal(target, tradeButton);
                     else if (action === 'view') showResourceTradeRequest(Number(tradeButton.dataset.tradeId), tradeButton);
                     return;
                 }
@@ -1853,9 +1874,32 @@
         document.getElementById('btn-cancel-resource-trade').addEventListener('click', () => {
             document.getElementById('resource-trade-modal').classList.add('hidden');
         });
+        const tradeProposalModal = document.getElementById('resource-trade-modal');
         const tradeRequestModal = document.getElementById('resource-trade-request-modal');
-        window.addEventListener('resize', () => positionResourceTradeRequest());
-        window.addEventListener('scroll', () => positionResourceTradeRequest(), true);
+        window.addEventListener('click', event => {
+            if (event.target.closest?.('.resource-trade-card')) return;
+            tradeProposalModal.classList.add('hidden');
+            tradeRequestModal.classList.add('hidden');
+        }, true);
+        window.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            const proposalOpen = !tradeProposalModal.classList.contains('hidden');
+            const requestOpen = !tradeRequestModal.classList.contains('hidden');
+            if (!proposalOpen && !requestOpen) return;
+            tradeProposalModal.classList.add('hidden');
+            tradeRequestModal.classList.add('hidden');
+            const anchor = proposalOpen ? resourceTradeProposalAnchor : resourceTradeRequestAnchor;
+            if (anchor?.isConnected !== false) anchor?.focus?.();
+        });
+        window.addEventListener('resize', () => {
+            positionResourceTradeProposal();
+            positionResourceTradeRequest();
+        });
+        window.addEventListener('scroll', event => {
+            if (event.target.closest?.('.resource-trade-card')) return;
+            positionResourceTradeProposal();
+            positionResourceTradeRequest();
+        }, true);
         document.getElementById('pending-trade-list').addEventListener('click', async event => {
             const button = event.target.closest('button[data-trade-action]');
             if (!button || button.disabled) return;
@@ -1931,7 +1975,7 @@
                         logAction(`P${p + 1}'s siege action cancelled: the siege is no longer active.`);
                         continue;
                     }
-                    const source = getPieceAt(...m.from, p + 1);
+                    const source = getPieceByIdAt(...m.from, m.isUnmerge ? m.sourcePieceId : m.pieceId);
                     if (!source || (m.isUnmerge ? source.id !== m.sourcePieceId : source.id !== m.pieceId)) {
                         logAction(`P${p + 1}'s move cancelled: its source no longer exists.`);
                         continue;
@@ -1959,14 +2003,11 @@
                 }
             }
 
-            rejectInvalidTowerAttacks(allIntendedMoves);
-            rejectPrisonerMoveConflicts(allIntendedMoves);
-
-            const visibilityByPlayer = PLAYERS.map(player => getFogVisibility(player.id));
-            allIntendedMoves.forEach(move => {
-                move.visibleTargetIds = getVisiblePieces(...move.to, move.player,
-                    visibilityByPlayer[move.player - 1]).map(piece => piece.id);
-            });
+            allIntendedMoves.push(...getRiverDepartures());
+            const actualMoves = allIntendedMoves.filter(move =>
+                move.riverDeparture || !isRiverEmbarkation(move.from, move.to));
+            rejectInvalidTowerAttacks(actualMoves);
+            rejectPrisonerMoveConflicts(actualMoves);
 
             // Remove each selected group atomically from its source stack before
             // resolving its destination.
@@ -2006,6 +2047,35 @@
                 }
             }
 
+            for (const move of allIntendedMoves) {
+                if (move.invalid || move.riverDeparture || move.siegeAssault || move.sallyOut || move.siegeCancel ||
+                    !isRiverEmbarkation(move.from, move.to)) continue;
+                const source = move.isUnmerge ? null : getPieceByIdAt(...move.from, move.pieceId);
+                const contents = move.isUnmerge ? move.contents : source && getPieceContents(source);
+                if (!contents?.length) {
+                    move.invalid = true;
+                    continue;
+                }
+                startRiverTransition(contents, 'embarking', move.pieceId, move.to);
+                if (!move.isUnmerge) removePieceAt(...move.from, move.pieceId);
+                putPieceAt(...move.from, {
+                    id: move.pieceId, player: move.player,
+                    type: getMergedPieceType(contents), contents
+                });
+                move.invalid = true;
+                logAction(`P${move.player}'s army is embarking.`);
+            }
+            allIntendedMoves.filter(move => !move.invalid).forEach(move => {
+                if (move.riverDeparture) {
+                    move.contents.forEach(unit => { delete unit.riverTransit; });
+                }
+            });
+            const visibilityByPlayer = PLAYERS.map(player => getFogVisibility(player.id));
+            allIntendedMoves.forEach(move => {
+                move.visibleTargetIds = getVisiblePieces(...move.to, move.player,
+                    visibilityByPlayer[move.player - 1]).map(piece => piece.id);
+            });
+
             allIntendedMoves
                 .filter(move => move.siegeAssault && !move.invalid)
                 .forEach(move => {
@@ -2018,6 +2088,9 @@
 
             registerSiegeStarts(allIntendedMoves);
             joinAlliedSiegeAssaults(allIntendedMoves);
+            allIntendedMoves.filter(move => !move.invalid && !move.siegeStart &&
+                !move.sallyOut && !move.siegeCancel && isRiverDisembarkation(move.from, move.to))
+                .forEach(move => startRiverTransition(move.contents, 'disembarking', move.pieceId));
             if (gameState.multiplayer) Multiplayer.broadcastResolutionStart(allIntendedMoves);
             await animatePlannedMovements(allIntendedMoves);
 
@@ -2208,6 +2281,7 @@
                 renderBoard();
             }
             await resolveRemainingSharedConflicts();
+            finishRiverDisembarkations();
             reconcileProvinceFood();
             if (typeof recordMissionCastleOwnership === 'function') recordMissionCastleOwnership();
 
@@ -2297,7 +2371,8 @@
                             terrainBonus: Math.max(...candidates.map(candidate =>
                                 getDefenderTerrainBonus(candidate, group.targetSquare))),
                             origins: candidates.flatMap(candidate => candidate.origins ||
-                                [{ square: candidate.from, ids: getPieceContents(candidate).map(unit => unit.id) }])
+                                [{ square: candidate.from, pieceId: candidate.pieceId,
+                                    ids: getPieceContents(candidate).map(unit => unit.id) }])
                         };
                     });
 
@@ -2309,10 +2384,10 @@
                             player: survivor.player,
                             type: survivor.pieceType,
                             contents: survivor.contents
-                        });
+                        }, survivor.origins);
                         logAction(getBiome(targetR, targetC) === 'forest'
                             ? `🔗 <b>MERGE</b> in a forest for ${getPlayerInfo(survivor.player).name}.`
-                            : !isPubliclyVisiblePiece(gameState.board[targetR][targetC], [[targetR, targetC]])
+                            : !isPubliclyVisiblePiece(getPieceAt(targetR, targetC, survivor.player), [[targetR, targetC]])
                                 ? `🔗 <b>MERGE</b> in fog of war for ${getPlayerInfo(survivor.player).name}.`
                             : `🔗 <b>MERGE</b> at ${coordsToNotation(targetR, targetC)}: ` +
                                 `${survivor.contents.length} unit(s) consolidated for ` +
@@ -2475,7 +2550,7 @@
                                         player: cand.player,
                                         type: getMergedPieceType(survivorContents),
                                         contents: survivorContents
-                                    });
+                                    }, cand.origins);
                                 }
                                 return;
                             }

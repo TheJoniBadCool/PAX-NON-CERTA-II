@@ -17,6 +17,9 @@ const unit = (type, id = type) => api.createUnit(1, type, id, id);
 const candidate = (contents, player = 1) => ({
     id: `piece-${player}`, pieceId: `piece-${player}`, player, contents
 });
+const weaponedPawn = (player, weapon, id) => ({
+    ...api.createUnit(player, 'p', id, id), pawnWeapon: weapon
+});
 function close(actual, expected) {
     assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
 }
@@ -101,6 +104,88 @@ for (const type of ['q', 'b']) {
     close(bonusData[0].probability, 0.60);
     close(bonusData[0].casualtyProbability, Math.pow(1.05, 1.35) / (Math.pow(1.05, 1.35) + 1));
 }
+const lancerVsCavalry = api.getBattleCandidateData({
+    candidates: [
+        candidate([weaponedPawn(1, 'spear', 'counter-lancer')]),
+        candidate([api.createUnit(2, 'n', 'counter-cavalry')], 2)
+    ]
+});
+close(lancerVsCavalry[0].matchupBonus, 0.4);
+close(lancerVsCavalry[0].probability, 0.9);
+close(lancerVsCavalry[0].casualtyProbability, 0.5);
+const lancerVsTwoCavalry = api.getBattleCandidateData({
+    candidates: [
+        candidate([weaponedPawn(1, 'spear', 'lancer-vs-two')]),
+        candidate([api.createUnit(2, 'n', 'two-cavalry-1'),
+            api.createUnit(2, 'n', 'two-cavalry-2')], 2)
+    ]
+});
+close(lancerVsTwoCavalry[0].matchupBonus, 0.4);
+close(lancerVsTwoCavalry[0].probability, 0.8);
+const twoLancersVsCavalry = api.getBattleCandidateData({
+    candidates: [
+        candidate([weaponedPawn(1, 'spear', 'two-lancers-1'),
+            weaponedPawn(1, 'spear', 'two-lancers-2')]),
+        candidate([api.createUnit(2, 'n', 'one-cavalry')], 2)
+    ]
+});
+close(twoLancersVsCavalry[0].matchupBonus, 0.4,
+    'A Cavalry unit can only be matched to one Lancer');
+const cavalryVsSword = api.getBattleCandidateData({
+    candidates: [
+        candidate([api.createUnit(1, 'n', 'cavalry-sword')]),
+        candidate([weaponedPawn(2, 'sword', 'sword-target')], 2)
+    ]
+});
+close(cavalryVsSword[0].matchupBonus, 0.2);
+const archerVsLancer = api.getBattleCandidateData({
+    candidates: [
+        candidate([weaponedPawn(1, 'bow-and-arrow', 'archer-lancer')]),
+        candidate([weaponedPawn(2, 'spear', 'lancer-target')], 2)
+    ]
+});
+close(archerVsLancer[0].matchupBonus, 0.2);
+const archerVsSword = api.getBattleCandidateData({
+    candidates: [
+        candidate([weaponedPawn(1, 'bow-and-arrow', 'archer-sword')]),
+        candidate([weaponedPawn(2, 'sword', 'archer-sword-target')], 2)
+    ]
+});
+close(archerVsSword[0].matchupBonus, 0.2);
+const cavalryVsArcher = api.getBattleCandidateData({
+    candidates: [
+        candidate([api.createUnit(1, 'n', 'cavalry-vs-two-archers')]),
+        candidate([weaponedPawn(2, 'bow-and-arrow', 'two-archers-1'),
+            weaponedPawn(2, 'bow-and-arrow', 'two-archers-2')], 2)
+    ]
+});
+close(cavalryVsArcher[0].matchupBonus, 0.4);
+const swordVsTwoLancers = api.getBattleCandidateData({
+    candidates: [
+        candidate([weaponedPawn(1, 'sword', 'sword-vs-two-lancers')]),
+        candidate([weaponedPawn(2, 'spear', 'two-spear-1'),
+            weaponedPawn(2, 'spear', 'two-spear-2')], 2)
+    ]
+});
+close(swordVsTwoLancers[0].matchupBonus, 0.4);
+const unarmedVsCavalry = api.getBattleCandidateData({
+    candidates: [
+        candidate([unit('p', 'unarmed-pawn')]),
+        candidate([api.createUnit(2, 'n', 'unarmed-vs-cavalry')], 2)
+    ]
+});
+close(unarmedVsCavalry[0].matchupBonus, 0, 'Unarmed Pawns have no matchup bonus');
+const competingCounters = api.getBattleCandidateData({
+    candidates: [
+        candidate([
+            weaponedPawn(1, 'bow-and-arrow', 'archer-competing'),
+            weaponedPawn(1, 'sword', 'sword-competing')
+        ]),
+        candidate([weaponedPawn(2, 'spear', 'only-lancer-target')], 2)
+    ]
+});
+close(competingCounters[0].matchupBonus, 0.4,
+    'A target unit cannot be matched to multiple countering units');
 const royalHost = candidate([unit('n', 'host-horse'), unit('k', 'host-king'),
     unit('q', 'host-queen'), unit('b', 'host-bishop')]);
 data = api.getBattleCandidateData({ candidates: [royalHost, enemy] });

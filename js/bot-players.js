@@ -50,6 +50,7 @@ const BotPlayers = (() => {
 
     function attackProbability(view, attacker, defender, square) {
         if (!combat(defender).length) return 1;
+        if (view.biomes[square[0]][square[1]] === 'river') return 0.5;
         const normalized = piece => piece.contents.map(unit =>
             unit.type === '?' ? { ...unit, type: 'p' } : unit);
         const terrain = ['forest', 'hill'].includes(view.biomes[square[0]][square[1]]) ? 0.25 : 0;
@@ -192,6 +193,15 @@ const BotPlayers = (() => {
             }
         }
         for (const objective of view.objectives) {
+            if (objective.kind === 'executioner') {
+                const weight = 22 + Math.max(0, objective.points || 4) * 2;
+                locations.filter(({ piece }) => piece.player !== view.player &&
+                    piece.player >= 1 && piece.player <= PLAYERS.length &&
+                    view.activePlayers?.[piece.player - 1] !== false &&
+                    !view.eliminated?.[piece.player - 1] &&
+                    !friendly(view, piece.player) && combat(piece).length)
+                    .forEach(({ square }) => add(square, weight));
+            }
             if (objective.kind !== 'plotter' || objective.completed || banned(view, objective.targetPlayer)) continue;
             const royals = objective.royalUnits || [];
             const targetsRoyal = unit => royals.length
@@ -247,6 +257,7 @@ const BotPlayers = (() => {
     }
 
     function protectiveMove(view, piece, square, locations, reserved, reservedPieces) {
+        if (piece.contents.some(isRiverTransitioning)) return null;
         if (missions(view).some(mission => mission.kind === 'stay-still' &&
             unitMatches(piece, mission.targetUnit?.id))) return null;
         const enemies = threats(view, square, locations, 2);
@@ -254,7 +265,8 @@ const BotPlayers = (() => {
         const resting = piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf != null);
         const forced = view.round % 2 === 0 && resting && view.forceMarch.some(token =>
             token.pieceId === piece.id && !token.used);
-        if (view.round % 2 === 0 && resting && !forced) return null;
+        if (view.round % 2 === 0 && resting && !forced &&
+            view.biomes[square[0]][square[1]] !== 'river') return null;
         const risk = position => locations.reduce((sum, entry) => {
             if (friendly(view, entry.piece.player) || isTower(entry.piece) ||
                 !combat(entry.piece).length) return sum;
@@ -323,7 +335,7 @@ const BotPlayers = (() => {
                 });
                 continue;
             }
-            if (view.immobilized) continue;
+            if (view.immobilized || piece.contents.some(isRiverTransitioning)) continue;
             const defendingSiege = view.sieges?.find(siege => distance(view, siege.towerSquare, square) === 0);
             if (defendingSiege) {
                 const defenders = combat(piece);
@@ -520,7 +532,8 @@ const BotPlayers = (() => {
                 }
             }
             let forceMarch = !splitting && view.forceMarch.some(token => token.pieceId === piece.id && !token.used);
-            if (view.round % 2 === 0 && !forceMarch) {
+            if (view.round % 2 === 0 && !forceMarch &&
+                view.biomes[square[0]][square[1]] !== 'river') {
                 if (!splitting && piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf != null)) {
                     splitting = true;
                 }
@@ -561,7 +574,8 @@ const BotPlayers = (() => {
                 const competing = targetId && missions(view).some(mission =>
                     personalKinds.includes(mission.kind) && mission.targetUnit?.id !== targetId &&
                     units.some(unit => unit.id === mission.targetUnit?.id)) &&
-                    (view.round % 2 !== 0 || !units.some(unit => unit.id === targetId && unit.type === 'p'));
+                    (view.round % 2 !== 0 || view.biomes[square[0]][square[1]] === 'river' ||
+                        !units.some(unit => unit.id === targetId && unit.type === 'p'));
                 const movingUnits = competing ? units.filter(unit => unit.id === targetId) : units;
                 const separate = splitting || movingUnits.length < units.length;
                 if (target && (banned(view, target.player) || separate && isTower(target))) continue;
@@ -642,7 +656,10 @@ const BotPlayers = (() => {
         const viableHolds = relevant.filter(mission => mission.kind === 'hold-prisoner' &&
             (!expires(mission) || holdRounds(mission) <= remaining));
         const hold = points(['hold-prisoner'], mission => viableHolds.includes(mission));
-        const execute = points(['kill-unit', 'kill-royal']);
+        const executioner = view.objectives.filter(objective => objective.kind === 'executioner')
+            .reduce((sum, objective) => sum + (Number.isFinite(objective.points)
+                ? Math.max(0, objective.points) : 4), 0);
+        const execute = points(['kill-unit', 'kill-royal']) + executioner;
         const release = newlyCaptured ? 0 : points(['release-prisoner']);
         const plotter = view.objectives.filter(objective => objective.kind === 'plotter' &&
             objective.royalUnits?.some(royal => royal.id === unit.id))
@@ -761,7 +778,8 @@ const BotPlayers = (() => {
         const richest = value('richest');
         if (!richest) return true;
         return (['castle', 'resource'].includes(action) && value('builder') > richest) ||
-            (['pawn', 'horse'].includes(action) && value('army') > richest);
+            (((typeof action === 'string' && action.startsWith('pawn-')) || action === 'horse') &&
+                value('army') > richest);
     }
 
     function purchasePriority(view, action, target) {
@@ -792,7 +810,7 @@ const BotPlayers = (() => {
                 (!credited && (view.builderProgress?.resources.length || 0) < 3 ? builder * 3 : 0);
         }
         if (action === 'armour') return 5 + (nearby ? 6 : 0) + (['k', 'q'].includes(unit?.type) ? 5 : 0);
-        if (action === 'pawn' || action === 'horse') {
+        if ((typeof action === 'string' && action.startsWith('pawn-')) || action === 'horse') {
             const army = view.objectives.filter(objective => objective.kind === 'army')
                 .reduce((sum, objective) => sum + (Number.isFinite(objective.points) ? objective.points : 4), 0);
             return 7 + army + (nearby ? 7 : 0) + (action === 'horse' ? 1 : 0);

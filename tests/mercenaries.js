@@ -79,8 +79,13 @@ for (const company of api.companies) {
     }
 }
 reset(3);
-assert.deepEqual(copy(api.getMercenaryCost(api.companies[0])), { gold: 6, metal: 1, food: 2 });
-assert.deepEqual(copy(api.getMercenaryCost(api.companies[1], 3)), { gold: 9, metal: 1, food: 2, horse: 2 });
+assert.deepEqual(copy(api.companies.map(company => [company.id, company.type, company.pawnWeapon || null])), [
+    ['A', 'p', 'sword'], ['B', 'p', 'spear'], ['C', 'p', 'bow-and-arrow'], ['D', 'n', null]
+]);
+for (const company of api.companies) {
+    assert.deepEqual(copy(api.getMercenaryCost(company)), { gold: 6 });
+    assert.deepEqual(copy(api.getMercenaryCost(company, 3)), { gold: 9 });
+}
 state.multiplayer = false;
 assert(api.startMercenaryPurchase(1, 'A', now), 'Mercenary purchases require an active multiplayer match');
 state.multiplayer = true;
@@ -93,13 +98,12 @@ expired = true;
 assert(api.startMercenaryPurchase(1, 'A', now), 'Cannot initiate after planning expires');
 expired = false;
 assert(api.startMercenaryPurchase(1, '__proto__', now));
-state.round = 6;
-for (const [resource, value] of [['gold', 5], ['food', 1], ['metal', 0], ['horse', 1]]) {
+for (const [resource, value] of [['gold', 5]]) {
     const store = tower(1).contents[0].resourceStockpile;
     store[resource] = value;
     api.refreshResourceTotals();
-    state.round = 3;
-    assert(api.startMercenaryPurchase(1, 'B', now), `Horse purchase requires enough ${resource}`);
+    state.round = 12;
+    assert(api.startMercenaryPurchase(1, 'D', now), `Mercenary purchase requires enough ${resource}`);
     store[resource] = 100;
 }
 api.refreshResourceTotals();
@@ -129,8 +133,8 @@ advance(1);
 assert.equal(state.mercenaryAuction, null);
 assert.equal(state.planningDeadline, originalDeadline + 10000, 'Uncontested invitations pause planning for ten seconds');
 assert.equal(state.resources[0].gold, 94);
-assert.equal(state.resources[0].food, 98);
-assert.equal(state.resources[0].metal, 99);
+assert.equal(state.resources[0].food, 100, 'Mercenary purchases do not spend Food');
+assert.equal(state.resources[0].metal, 100, 'Mercenary purchases do not spend Metal');
 assert.equal(state.mercenaryContracts[0].expiresRound, 15);
 assert(api.isMercenaryActionBlocked(1));
 assert(!api.isMercenaryActionBlocked(2), 'Others resume while the winner chooses a merge target');
@@ -154,6 +158,7 @@ assert(api.startMercenaryPurchase(2, 'A', now), 'A hired company is unavailable 
 assert(api.applyMercenaryAuctionAction(2, invitation, 'bid', now), 'A completed auction cannot be reopened');
 const mercenary = tower(1).contents.at(-1);
 assert.equal(mercenary.type, 'p');
+assert.equal(mercenary.pawnWeapon, 'sword', 'Company A deploys a Sword Pawn');
 assert.equal(api.getPlayerUnitCount(1, 'p'), 0, 'Mercenaries do not consume regular recruitment limits');
 assert(!api.canPurchaseResourceAction(1, 'armour', mercenary.id));
 assert(!api.getLuckyUpgradeTargets(1).some(target => target.unit.id === mercenary.id));
@@ -179,7 +184,7 @@ assert.equal(state.mercenaryAuction.nextBid, 1);
 assert(action(1, 'leave'), 'The initial leader cannot leave');
 tower(2).contents[0].resourceStockpile.gold = 6;
 api.refreshResourceTotals();
-assert(action(2, 'bid'), 'Bid requires the base cost plus the increment');
+assert(action(2, 'bid'), 'Bid requires the base Gold plus the increment');
 assert.equal(state.mercenaryAuction.nextBid, 1);
 assert.equal(state.mercenaryAuction.deadline, initialBidDeadline, 'Rejected bids do not extend the auction');
 tower(2).contents[0].resourceStockpile.gold = 20;
@@ -325,10 +330,10 @@ api.expireMercenaryContracts();
 assert.equal(state.board[1][0], null, 'An expired mercenary-only stack disappears');
 assert.equal(state.sieges.length, 0, 'Removing a mercenary-only stack also cleans up its siege');
 
-reset(6);
-const horse = buyUncontested('B');
+reset(12);
+const horse = buyUncontested('D');
 assert.equal(horse.type, 'n');
-assert.equal(state.resources[0].horse, 98);
+assert.equal(state.resources[0].horse, 100, 'Horse mercenaries do not spend Horse resources');
 context.Math.random = () => 0;
 let result = api.resolveCandidateCasualties({
     player: 1, contents: [horse], from: [2, 2], to: [2, 3]
@@ -336,7 +341,7 @@ let result = api.resolveCandidateCasualties({
 assert.equal(result.casualties.length, 0);
 assert.equal(result.captured.length, 0);
 assert.equal(result.survivors.length, 0);
-assert.equal(state.retreating[0][0].reentryRound, 9);
+assert.equal(state.retreating[0][0].reentryRound, 15);
 assert.equal(api.getRoutedStacks(state.retreating[0][0].contents[0]), 1);
 assert.equal(horse.experience, 0);
 state.retreating = [[], [], [], []];
@@ -355,6 +360,7 @@ assert(!result.survivors.some(unit => unit.id === horse.id));
 
 reset(6);
 const siegeMercenary = buyUncontested('B');
+assert.equal(siegeMercenary.pawnWeapon, 'spear', 'Company B deploys a Spear Pawn');
 tower(2).contents.push(api.createUnit(2, 'p', 'siege-pawn'));
 state.sieges = [{
     id: 'siege', towerSquare: [0, 0], startedRound: 3, towerTimer: 0,
@@ -365,4 +371,7 @@ api.applySiegeRoundProgress();
 assert(!tower(1).contents.some(unit => unit.id === siegeMercenary.id));
 assert.equal(state.retreating[0][0].contents[0].id, siegeMercenary.id);
 assert.equal(state.deadPieces[0].length, 0, 'Siege attrition routes instead of killing mercenaries');
+reset(9);
+const archerMercenary = buyUncontested('C');
+assert.equal(archerMercenary.pawnWeapon, 'bow-and-arrow', 'Company C deploys an Archer Pawn');
 console.log('Mercenary availability, auction deadlines, payment, deployment, expiry, and routing checks passed.');

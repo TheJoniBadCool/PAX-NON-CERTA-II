@@ -45,6 +45,12 @@ function processRetreatsAtRoundStart() {
                 ...unit,
                 routedUntilRound: entry.released ? 0 : gameState.round + ROUTED_COOLDOWN_ROUNDS
             }));
+            contents.forEach(unit => {
+                delete unit.riverTransit;
+                if (getBiome(r, c) === 'river') {
+                    unit.riverTransit = { phase: 'arrival', boatId: entry.id, readyRound: gameState.round };
+                }
+            });
             const isGray = gameState.eliminated[entry.player - 1];
             gameState.board[r][c] = {
                 id: entry.id,

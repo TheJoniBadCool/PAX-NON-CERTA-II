@@ -54,6 +54,13 @@ assert(battleCandidatesEl.innerHTML.includes('Chance to win 90.0%') &&
     battleCandidatesEl.innerHTML.includes('Chance to win 10.0%') &&
     battleCandidatesEl.innerHTML.includes('Total battle bonus 40%'),
     'The panel must display 90/10 odds and the combined bonus');
+const lancer = candidate(1, 'p', 1);
+lancer.contents[0].pawnWeapon = 'spear';
+const cavalry = candidate(2, 'n', 1);
+const matchupOdds = renderBattleCandidates({ candidates: [lancer, cavalry] });
+assert(Math.abs(matchupOdds[0].probability - 0.9) < 1e-10 &&
+    battleCandidatesEl.innerHTML.includes('Pawn and Cavalry matchup bonus: +40%'),
+    'The panel must show matchup bonuses and their effect on win odds');
 const pawnAgainstElites = candidate(1, 'p', 1);
 const eliteArmy = candidate(2, 'b', 1);
 eliteArmy.contents.push(createUnit(2, 'k', 'elite-king'), createUnit(2, 'q', 'elite-queen'));

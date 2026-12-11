@@ -2,6 +2,53 @@ function createRandomMapSeed() {
     return String(Math.floor(Math.random() * 4294967296));
 }
 
+function generateRiverPaths(board, biomes, random = Math.random, map = getTerritoryMap(board.length)) {
+    const size = board.length;
+    const count = (size === 12 ? 1 : 2) + Math.floor(random() * 3);
+    const shuffle = values => {
+        const result = [...values];
+        for (let i = result.length - 1; i > 0; i--) {
+            const j = Math.floor(random() * (i + 1));
+            [result[i], result[j]] = [result[j], result[i]];
+        }
+        return result;
+    };
+    const isOpen = id => !board[Math.floor(id / size)][id % size] &&
+        biomes[Math.floor(id / size)][id % size] !== 'mountain';
+    const edgeIds = new Set(map.borders.flatMap(border =>
+        border.cells[1] === -1 ? [border.cells[0]] : []));
+    const sources = shuffle(map.cells.filter(cell => isOpen(cell.id) &&
+        !edgeIds.has(cell.id) && cell.neighbors.some(id =>
+            biomes[Math.floor(id / size)][id % size] === 'mountain')));
+    const paths = [];
+    for (const source of sources) {
+        const queue = [source.id];
+        const previous = new Map([[source.id, null]]);
+        let destination = null;
+        for (let i = 0; i < queue.length; i++) {
+            const id = queue[i];
+            if (edgeIds.has(id)) {
+                destination = id;
+                break;
+            }
+            for (const next of shuffle(map.cells[id].neighbors)) {
+                if (isOpen(next) && !previous.has(next)) {
+                    previous.set(next, id);
+                    queue.push(next);
+                }
+            }
+        }
+        if (destination === null) continue;
+        const path = [];
+        for (let id = destination; id !== null; id = previous.get(id)) {
+            path.push([Math.floor(id / size), id % size]);
+        }
+        paths.push(path.reverse());
+        if (paths.length === count) break;
+    }
+    return paths;
+}
+
 function generateBiomes(board, random = Math.random, map = getTerritoryMap(board.length)) {
     const size = board.length;
     const biomes = Array.from({ length: size }, () => Array(size).fill('plains'));
@@ -130,13 +177,14 @@ function createStartingProvinceCastle(playerIdx, province, random, progressionMo
 
 function createPlayerCastle(playerIdx, random, progressionMode, startingArmy = gameState.startingArmy) {
     const pieceId = `p${playerIdx + 1}_castle`;
-    const pieceTypes = STARTING_ARMY_PRESETS[startingArmy];
+    const pieceTypes = Array.isArray(startingArmy) ? startingArmy : STARTING_ARMY_PRESETS[startingArmy];
     if (!pieceTypes) throw new Error(`Unsupported starting army: ${startingArmy}`);
     const typeCounts = {};
-    const contents = pieceTypes.map((pieceType, unitIndex) => {
+    const contents = pieceTypes.map((unitSpec, unitIndex) => {
+        const pieceType = unitSpec.type;
         typeCounts[pieceType] = (typeCounts[pieceType] || 0) + 1;
         const unitName = `${PLAYER_CODES[playerIdx]}${pieceType}${typeCounts[pieceType]}`;
-        return createUnit(
+        const unit = createUnit(
             playerIdx + 1,
             pieceType,
             `${pieceId}::unit::${unitIndex}`,
@@ -144,6 +192,8 @@ function createPlayerCastle(playerIdx, random, progressionMode, startingArmy = g
             randomLevel(random, progressionMode),
             randomLevel(random, progressionMode)
         );
+        if (unitSpec.pawnWeapon) unit.pawnWeapon = unitSpec.pawnWeapon;
+        return unit;
     });
     return {
         id: pieceId,
@@ -323,7 +373,10 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     customMap = null, startingPosition = 'corner', startingArmy = gameState.startingArmy,
     startingProvinceCount = gameState.startingProvinceCount,
     provinceDistribution = gameState.provinceDistribution || 'legacy',
-    provinceSizeVariety = gameState.provinceSizeVariety || 'same') {
+    provinceSizeVariety = gameState.provinceSizeVariety || 'same',
+    riversEnabled = false) {
+    provinceDistribution ||= 'legacy';
+    provinceSizeVariety ||= 'same';
     const limit = getStartingPlayerLimit(customBoard ? 'custom' : startingPosition, startingProvinceCount);
     if (activePlayers.length > PLAYERS.length && activePlayers.slice(PLAYERS.length).some(Boolean) ||
         activePlayers.filter(Boolean).length > limit ||
@@ -384,6 +437,10 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     if (customMap && !isValidCustomMap(customMap, boardSize, map)) {
         throw new Error('Invalid custom map.');
     }
+    if (customMap && board.some((row, r) => row.some((piece, c) =>
+        isTowerPiece(piece) && customMap.biomes[r][c] === 'river'))) {
+        throw new Error('Towers cannot be placed on rivers.');
+    }
     board.forEach((row, r) => row.forEach((piece, c) => {
         if (!isTowerPiece(piece)) return;
         const province = getProvinceIndex(r, c, boardSize, map);
@@ -414,6 +471,11 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
             board[resource.row][resource.column] = piece;
         });
     }
+    if (riversEnabled && !customMap) {
+        const riverRandom = createSeededRandom(`${seed}:rivers-v1`);
+        generateRiverPaths(board, biomes, riverRandom, map).forEach(path =>
+            path.forEach(([row, column]) => { biomes[row][column] = 'river'; }));
+    }
     return { board, biomes, resourceMode, resourceBalance, resourceCapitals, provinceResources,
         mapSeed: String(seed), provinceDistribution, provinceSizeVariety };
 }
@@ -440,7 +502,9 @@ function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = n
         gameState.activePlayers, gameState.boardSize, gameState.mapSeed, customBoard,
         gameState.progressionMode, gameState.resourceMode, gameState.resourceBalance,
         gameState.resourceCapitals, customMap, gameState.startingPosition, gameState.startingArmy,
-        gameState.startingProvinceCount);
+        gameState.startingProvinceCount, gameState.provinceDistribution || 'legacy',
+        gameState.provinceSizeVariety || 'same',
+        gameState.riversEnabled);
     const gateError = getInvalidCastleGateMessage(starting.board);
     if (gateError) throw new Error(gateError);
     gameState.board = starting.board;
@@ -466,7 +530,8 @@ function renderMapPreview(container, starting, boardSize) {
     container.innerHTML = '';
     const map = getTerritoryMap(boardSize, starting.mapSeed,
         starting.provinceDistribution || 'legacy', starting.provinceSizeVariety || 'same');
-    prepareTerritoryBoard(container, map);
+    const displayMap = getRiverDisplayMap(map, starting.biomes);
+    prepareTerritoryBoard(container, displayMap);
     const provinceOwners = getProvinceOwners(starting.board, map);
     for (let r = 0; r < boardSize; r++) {
         for (let c = 0; c < boardSize; c++) {
@@ -475,7 +540,7 @@ function renderMapPreview(container, starting, boardSize) {
             square.className = `square ${isLight ? 'sq-light' : 'sq-dark'} biome-${starting.biomes[r][c]} map-preview-square`;
             const provinceOwner = provinceOwners[getProvinceIndex(r, c, boardSize, map)];
             if (provinceOwner) square.classList.add(`zone-p${provinceOwner}`);
-            positionTerritorySquare(square, r, c, map);
+            positionTerritorySquare(square, r, c, displayMap);
             const piece = starting.board[r][c];
             if (isTowerPiece(piece)) {
                 const marker = document.createElement('span');

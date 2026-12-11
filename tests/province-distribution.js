@@ -25,7 +25,7 @@ const api = vm.runInContext(`const gameState = new GameState(); ({
     isTowerPiece, getTowerGate, renderMapPreview, isValidCustomMap
 })`, context);
 
-for (const size of [12, 16, 20, 24]) {
+for (const size of [12, 16, 20, 24, 28, 32]) {
     const legacy = api.createTerritoryMap(size, 'distribution');
     for (const variety of ['same', 'small', 'medium', 'large']) {
         const range = Array.from(api.getProvinceSizeRange(size, variety));

@@ -23,7 +23,9 @@ function bindBoardInteractions() {
             return;
         }
         const index = Array.prototype.indexOf.call(boardEl.children, square);
-        handleSquarePopup(Math.floor(index / gameState.boardSize), index % gameState.boardSize);
+        const army = event.target.closest('.territory-army');
+        handleSquarePopup(Math.floor(index / gameState.boardSize), index % gameState.boardSize,
+            army?.dataset.pieceId || null);
     }
 
     boardEl.addEventListener('click', event => {
@@ -38,7 +40,7 @@ function bindBoardInteractions() {
         const index = Array.prototype.indexOf.call(boardEl.children, square);
         const army = event.target.closest('.territory-army');
         handleSquareClick(Math.floor(index / gameState.boardSize), index % gameState.boardSize,
-            army ? Number(army.dataset.player) : null);
+            army ? Number(army.dataset.player) : null, army?.dataset.pieceId || null);
     });
     boardEl.addEventListener('contextmenu', event => {
         event.preventDefault();
@@ -74,6 +76,17 @@ function bindBoardInteractions() {
     });
 }
 
+function getRiverTransitionIcon(phase) {
+    const icons = phase === 'embarking' ? [PIECE_SVGS.p, PIECE_SVGS.boat] :
+        phase === 'disembarking' ? [PIECE_SVGS.boat, PIECE_SVGS.p] : null;
+    if (!icons) return null;
+    const placeIcon = (icon, x) => icon.replace('<svg class="piece-svg"',
+        `<svg x="${x}" y="0" width="38" height="45"`);
+    return `<svg class="piece-svg" viewBox="0 0 86 45" aria-hidden="true">` +
+        `${placeIcon(icons[0], 0)}<polygon points="38,19 43,19 43,16 48,22.5 43,29 43,26 38,26" fill="white"/>` +
+        `${placeIcon(icons[1], 48)}</svg>`;
+}
+
 function renderBoard() {
     if (gameState.phase === 'PLANNING' && !isMercenaryActionBlocked(gameState.turnIndex + 1) &&
         typeof refreshMovementPaths === 'function') {
@@ -82,9 +95,10 @@ function renderBoard() {
     }
     if (closeBoardResourcePopup) closeBoardResourcePopup();
     boardEl.innerHTML = '';
-    prepareTerritoryBoard(boardEl);
-    const provinceOwners = getProvinceOwners(gameState.board);
+    const map = getRiverDisplayMap(getTerritoryMap(), gameState.biomes);
     const visibility = getFogVisibility();
+    prepareTerritoryBoard(boardEl, map);
+    const provinceOwners = getProvinceOwners(gameState.board);
     const highlightedPlayer = getHighlightedPlayer();
     const currentPlans = gameState.plans[gameState.turnIndex];
     const luckyTargets = typeof getPendingBoardLuckyCardTargets === 'function'
@@ -105,7 +119,7 @@ function renderBoard() {
 
             square.className = sqClass;
             if (highlightedPlayer && provinceOwner === highlightedPlayer) square.classList.add('sq-player-highlight');
-            positionTerritorySquare(square, r, c);
+            positionTerritorySquare(square, r, c, map);
             square.title = `${biome[0].toUpperCase()}${biome.slice(1)} · ${coordsToNotation(r, c)}`;
             if (!visibility[r][c]) square.title += ' · Fog of war';
             renderProvinceResource(square, r, c, gameState.provinceResources, gameState.boardSize, gameState.biomes, true);
@@ -174,9 +188,8 @@ function renderBoard() {
                     pieceContainer.style.left = `${pieceIndex * (visiblePieces.length > 2 ? 12 : 24)}%`;
                     pieceContainer.style.bottom = `${(visiblePieces.length - 1 - pieceIndex) * 5}%`;
                     pieceContainer.style.zIndex = String(pieceIndex + 1);
-                    const map = getTerritoryMap();
                     const cell = map.cells[r * map.size + c];
-                    const spread = Math.min(30, (cell.unitSize / map.pieceSize - 1) * 100);
+                    const spread = Math.min(30, (cell.unitSize / getTerritoryPieceSize(cell, map) - 1) * 100);
                     pieceContainer.style.setProperty('--army-offset',
                         `${(pieceIndex / (visiblePieces.length - 1) - 0.5) * spread}%`);
                     square.appendChild(pieceContainer);
@@ -186,6 +199,7 @@ function renderBoard() {
                     contents.find(unit => unit.type === piece.type) || contents[0];
                 pieceWrapper.className = `${getUnitDisplayClass(displayedUnit, piece.player)} territory-army`;
                 pieceWrapper.setAttribute('data-player', String(piece.player));
+                pieceWrapper.setAttribute('data-piece-id', piece.id);
                 if (piece.player === highlightedPlayer) pieceWrapper.classList.add('player-piece-highlight');
                 const routedUnits = contents.filter(unit => getRoutedStacks(unit) > 0);
                 const canViewContents = piece.player === gameState.turnIndex + 1 ||
@@ -194,14 +208,25 @@ function renderBoard() {
                         !isConcealedPiece(piece, r, c, null, visibility));
                 pieceWrapper.title = canViewContents ? contents.map(unit => {
                     const routed = getRoutedStats(unit);
-                    return `${unit.castleLabel || getUnitName(unit)}${isPrisoner(unit) ? ` · ${getUnitStats(unit)}` : routed ? ` · ${routed}` : ''}`;
+                    return `${unit.castleLabel || getUnitDisplayName(unit)}${isPrisoner(unit) ? ` · ${getUnitStats(unit)}` : routed ? ` · ${routed}` : ''}`;
                 }).join(', ') : getPieceLabel(piece.type);
+                const riverTransit = contents.find(isRiverTransitioning)?.riverTransit;
+                if (riverTransit) pieceWrapper.title += ` · ${riverTransit.phase}: movement unavailable`;
                 for (const resource of getProvinceResources(gameState.provinceResources,
                     getProvinceIndex(r, c, gameState.boardSize))) {
                     pieceWrapper.title += ` · ${getProvinceResourceTooltip(resource)}`;
                 }
                 const attackerSiege = getSiegeForAttacker(piece.id);
-                pieceWrapper.innerHTML = attackerSiege ? PIECE_SVGS.catapult : PIECE_SVGS[piece.type];
+                const riverIcon = getRiverTransitionIcon(riverTransit?.phase);
+                const usesBoatIcon = (biome === 'river' || riverTransit) && !isTowerPiece(piece);
+                let pieceIcon = attackerSiege ? PIECE_SVGS.catapult : riverIcon ||
+                    (usesBoatIcon ? PIECE_SVGS.boat : PIECE_SVGS[piece.type]);
+                if (!attackerSiege && !riverIcon && !usesBoatIcon &&
+                    visiblePieces.length === 1 && contents.length === 1 &&
+                    getPawnWeaponName(displayedUnit)) {
+                    pieceIcon = `<span class="pawn-weapon-piece">${PIECE_SVGS.p}${pawnWeaponBadge(displayedUnit)}</span>`;
+                }
+                pieceWrapper.innerHTML = pieceIcon;
                 if (contents.some(isMercenary)) {
                     const badge = document.createElement('span');
                     badge.className = 'mercenary-board-badge';
@@ -222,11 +247,13 @@ function renderBoard() {
                         : 'Contains prisoners';
                     pieceContainer.appendChild(chains);
                 }
-                if (isPawnRestTurn() && !canMoveWholePiece(piece)) {
+                if (riverTransit || isPawnRestTurn() && !canMoveWholePiece(piece)) {
                     const pawnRestBadge = document.createElement('div');
                     pawnRestBadge.className = 'pawn-rest-badge';
                     pawnRestBadge.innerText = 'zzz';
-                    pawnRestBadge.title = 'Pawn or prisoner resting this round';
+                    pawnRestBadge.title = riverTransit
+                        ? 'Boat is embarking, disembarking, or boarding after retreat.'
+                        : 'Pawn or prisoner resting this round';
                     pieceContainer.appendChild(pawnRestBadge);
                 }
                 if (routedUnits.length) {
@@ -242,7 +269,7 @@ function renderBoard() {
                     pieceContainer.appendChild(recoveryBadge);
                 }
                 const pieceCount = contents.length;
-                if (pieceCount > 1 && visiblePieces.length === 1) {
+                if ((pieceCount > 1 || biome === 'river' || riverTransit) && visiblePieces.length === 1) {
                     const countBadge = document.createElement('div');
                     const pendingCount = getPendingHeldIndices(piece, currentPlans).size;
                     countBadge.className = `held-count${pendingCount > 0 ? ' pending' : ''}`;
@@ -282,7 +309,7 @@ function renderBoard() {
                     if (gate) {
                         const from = getTerritoryCenter([r, c]);
                         const to = getTerritoryCenter([r + gate[0], c + gate[1]]);
-                        const cell = getTerritoryMap().cells[r * gameState.boardSize + c];
+                        const cell = map.cells[r * gameState.boardSize + c];
                         const dx = to.x - from.x, dy = to.y - from.y;
                         const length = Math.hypot(dx, dy);
                         const offset = Math.min(0.3, cell.clearance * 0.6);

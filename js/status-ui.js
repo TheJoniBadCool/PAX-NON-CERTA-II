@@ -5,7 +5,7 @@ function renderRetreatTable() {
             ? entries.map(entry => `
                 <div class="retreat-entry${typeof isLuckyRetreatTarget === 'function' && isLuckyRetreatTarget(index + 1, entry.id) ? ' lucky-retreat-target' : ''}"${typeof isLuckyRetreatTarget === 'function' && isLuckyRetreatTarget(index + 1, entry.id) ? ` data-lucky-retreat="${escapeHtml(entry.id)}" role="button" tabindex="0" aria-label="Rally this retreating army"` : ''}>
                     <span class="retreat-units">${entry.contents.map(unit =>
-                        `<span class="retreat-unit ${player.class}" title="${escapeHtml(`${getUnitName(unit)}${isMercenary(unit) ? ` · ${getUnitStats(unit)}` : ''}${getRoutedStacks(unit) ? ` · ${getRoutedStats(unit, entry.reentryRound)} after return` : ''}`)}">${PIECE_SVGS[getUnitType(unit)]}${mercenaryBadge(unit)}<span class="retreat-timer">(${Math.max(entry.reentryRound - gameState.round, 0)})</span></span>`
+                        `<span class="retreat-unit ${player.class}" title="${escapeHtml(`${getUnitDisplayName(unit)}${isMercenary(unit) ? ` · ${getUnitStats(unit)}` : ''}${getRoutedStacks(unit) ? ` · ${getRoutedStats(unit, entry.reentryRound)} after return` : ''}`)}">${PIECE_SVGS[getUnitType(unit)]}${pawnWeaponBadge(unit)}${mercenaryBadge(unit)}<span class="retreat-timer">(${Math.max(entry.reentryRound - gameState.round, 0)})</span></span>`
                     ).join('')}</span>
                 </div>
             `).join('')
@@ -22,7 +22,7 @@ function renderDeadPieces() {
         const player = PLAYERS[index];
         const text = units.length
             ? units.map(unit =>
-                `<span class="dead-unit ${player.class}" title="${escapeHtml(getUnitName(unit))}">${PIECE_SVGS[getUnitType(unit)]}</span>`
+                `<span class="dead-unit ${player.class}" title="${escapeHtml(getUnitDisplayName(unit))}">${PIECE_SVGS[getUnitType(unit)]}${pawnWeaponBadge(unit)}</span>`
             ).join('')
             : '<span class="retreat-empty">—</span>';
         document.getElementById(`dead-p${player.id}`).innerHTML =
@@ -45,7 +45,7 @@ function renderPrisoners() {
     held.forEach((units, index) => {
         const text = units.size
             ? [...units.values()].map(unit =>
-                `<span class="prisoner-unit ${getUnitDisplayClass(unit, index + 1)}" title="${escapeHtml(getUnitName(unit))}" role="img" aria-label="${escapeHtml(getUnitName(unit))}">${PIECE_SVGS[getUnitType(unit)]}</span>`
+                `<span class="prisoner-unit ${getUnitDisplayClass(unit, index + 1)}" title="${escapeHtml(getUnitDisplayName(unit))}" role="img" aria-label="${escapeHtml(getUnitDisplayName(unit))}">${PIECE_SVGS[getUnitType(unit)]}${pawnWeaponBadge(unit)}</span>`
             ).join('')
             : '<span class="retreat-empty">—</span>';
         document.getElementById(`prisoners-p${index + 1}`).innerHTML =
@@ -264,7 +264,7 @@ function renderBroadcastTradeButton(player, visible) {
         button.addEventListener('click', () => {
             const trade = getPendingResourceTrades().find(entry => entry.from === player - 1 && entry.to === -1);
             if (trade) showResourceTradeRequest(trade.id, button);
-            else showResourceTradeProposal(-1);
+            else showResourceTradeProposal(-1, button);
         });
         document.getElementById(`resource-purchases-p${player}`).before(button);
     }
@@ -294,6 +294,9 @@ function updateBoardPlayerActions() {
         if (actions.parentElement !== parent) parent.append(actions);
     });
     destination.classList.toggle('hidden', !shouldDock);
+    if (typeof schedulePurchasePopupPositions === 'function') schedulePurchasePopupPositions();
+    positionResourceTradeProposal();
+    positionResourceTradeRequest();
 }
 
 function updatePlayerCards() {
@@ -457,40 +460,67 @@ function renderResourceTrade(trade, viewer) {
     return `<div class="resource-trade-request"><strong>${trade.to === -1 ? 'Broadcast exchange' : incoming ? 'Exchange request' : 'Exchange pending'}</strong>${summary}<div class="name-editor-actions">${buttons}</div></div>`;
 }
 
-function positionResourceTradeRequest(anchor = null) {
-    const modal = document.getElementById('resource-trade-request-modal');
-    if (modal.classList.contains('hidden')) return;
-    if (!anchor) {
-        const trade = getPendingResourceTrades().find(entry => entry.id === Number(modal.dataset.tradeId));
-        if (!trade) return;
-        if (trade.to === -1 && trade.from === gameState.turnIndex) {
-            anchor = document.getElementById(`broadcast-trade-p${gameState.turnIndex + 1}`);
-        } else {
-            const other = trade.from === gameState.turnIndex ? trade.to : trade.from;
-            anchor = document.getElementById(`diplomacy-actions-p${other + 1}`)
-                .querySelector('button[data-trade-action="view"]');
-        }
-    }
-    if (!anchor) return;
-    const card = document.getElementById('resource-trade-request-card');
+let resourceTradeProposalAnchor = null;
+let resourceTradeRequestAnchor = null;
+
+function positionResourceTradeCard(card, anchor) {
     const bounds = anchor.getBoundingClientRect();
     const margin = 8;
     const gap = 4;
-    const left = Math.max(margin, Math.min(bounds.left + bounds.width / 2 - card.offsetWidth / 2,
-        window.innerWidth - card.offsetWidth - margin));
-    const above = bounds.top - card.offsetHeight - gap;
-    const top = above >= margin ? above : Math.max(margin, Math.min(bounds.bottom + gap,
-        window.innerHeight - card.offsetHeight - margin));
+    card.style.maxHeight = '';
+    const width = card.offsetWidth;
+    const available = Math.max(0, window.innerHeight - bounds.bottom - gap - margin);
+    const left = Math.max(margin, Math.min(bounds.left + bounds.width / 2 - width / 2,
+        window.innerWidth - width - margin));
+    card.style.maxHeight = `${available}px`;
     card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
+    card.style.top = `${bounds.bottom + gap}px`;
+}
+
+function positionResourceTradeProposal(anchor = null) {
+    const modal = document.getElementById('resource-trade-modal');
+    if (modal.classList.contains('hidden')) return;
+    if (anchor) resourceTradeProposalAnchor = anchor;
+    if (!resourceTradeProposalAnchor || resourceTradeProposalAnchor.isConnected === false) {
+        const target = Number(document.getElementById('resource-trade-target').value);
+        resourceTradeProposalAnchor = target === -1
+            ? document.getElementById(`broadcast-trade-p${gameState.turnIndex + 1}`)
+            : document.getElementById(`diplomacy-actions-p${target + 1}`)
+                ?.querySelector('button[data-trade-action="propose"]');
+    }
+    if (resourceTradeProposalAnchor) {
+        positionResourceTradeCard(document.getElementById('resource-trade-form'), resourceTradeProposalAnchor);
+    }
+}
+
+function positionResourceTradeRequest(anchor = null) {
+    const modal = document.getElementById('resource-trade-request-modal');
+    if (modal.classList.contains('hidden')) return;
+    if (anchor) resourceTradeRequestAnchor = anchor;
+    if (!resourceTradeRequestAnchor || resourceTradeRequestAnchor.isConnected === false) {
+        const trade = getPendingResourceTrades().find(entry => entry.id === Number(modal.dataset.tradeId));
+        if (!trade) return;
+        if (trade.to === -1 && trade.from === gameState.turnIndex) {
+            resourceTradeRequestAnchor = document.getElementById(`broadcast-trade-p${gameState.turnIndex + 1}`);
+        } else {
+            const other = trade.from === gameState.turnIndex ? trade.to : trade.from;
+            resourceTradeRequestAnchor = document.getElementById(`diplomacy-actions-p${other + 1}`)
+                ?.querySelector('button[data-trade-action="view"]');
+        }
+    }
+    if (resourceTradeRequestAnchor) {
+        positionResourceTradeCard(document.getElementById('resource-trade-request-card'), resourceTradeRequestAnchor);
+    }
 }
 
 function showResourceTradeRequest(id, anchor) {
+    resourceTradeRequestAnchor = anchor;
     const modal = document.getElementById('resource-trade-request-modal');
     modal.dataset.tradeId = String(id);
     modal.dataset.viewer = String(gameState.turnIndex);
     modal.classList.remove('hidden');
     document.getElementById('resource-trade-modal').classList.add('hidden');
+    if (typeof makeRoomBelowPopupAnchor === 'function') makeRoomBelowPopupAnchor(anchor);
     refreshResourceTradeRequest();
     positionResourceTradeRequest(anchor);
 }
@@ -518,7 +548,7 @@ function refreshResourceTradeRequest() {
     positionResourceTradeRequest();
 }
 
-function showResourceTradeProposal(target) {
+function showResourceTradeProposal(target, anchor = null) {
     if (gameState.phase !== 'PLANNING' || gameState.committed[gameState.turnIndex] ||
         Multiplayer.isPendingCommit()) return;
     document.getElementById('resource-trade-target').value = String(target);
@@ -533,6 +563,9 @@ function showResourceTradeProposal(target) {
     updateResourceTradeAvailability();
     document.getElementById('resource-trade-request-modal').classList.add('hidden');
     document.getElementById('resource-trade-modal').classList.remove('hidden');
+    resourceTradeProposalAnchor = anchor;
+    if (typeof makeRoomBelowPopupAnchor === 'function') makeRoomBelowPopupAnchor(anchor);
+    positionResourceTradeProposal();
 }
 
 function updateResourceTradeAvailability() {

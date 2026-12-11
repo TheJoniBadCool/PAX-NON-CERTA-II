@@ -127,6 +127,7 @@ state.resourceMode = '8';
 state.capitalTowerIds = [null, null, null, null];
 state.horde = [false, false, false, false];
 state.deadPieces = [[], [], [], []];
+state.executionCounts = [0, 0, 0, 0];
 state.luckyCards = [[], [], [], []];
 state.objectiveIntel = [[], [], [], []];
 state.nextLuckyCardId = 1;
@@ -328,7 +329,8 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     return { validatePrisonerPlans, getPlannedPieceContents, isPrisoner, canMoveWholePiece, canMoveHeldUnit,
         getMergedPieceType, getUnitName, getSquarePieces, getPieceAt, getPieceByIdAt, getPiecesAt, arePlayersAllied,
         arePlayersFriendly, putPieceAt, removePieceAt, canUnitsEnterSquare,
-        getAdjacentMoves, getUnitType, isMercenary, createUnit, isPrisonerOnly,
+        getAdjacentMoves, getUnitType, isMercenary, isRiverTransitioning,
+        isRiverEmbarkation, isRiverDisembarkation, createUnit, isPrisonerOnly,
         releaseAlliancePrisoners, cancelReleasedPrisonerPlans };
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
@@ -663,6 +665,7 @@ async function run() {
         { missions: [{ secret: 'Guest mission' }],
             completedMissions: [{ secret: 'Guest completed mission' }] }, null, null];
     state.missionPoints = [7, 2, 0, 0];
+    state.executionCounts = [3, 2, 0, 0];
     const savedObjectives = state.objectives;
     state.objectives = [
         savedObjectives[0],
@@ -684,6 +687,8 @@ async function run() {
     document.getElementById('battle-countdown').innerText = '';
     assert(sync.game.objectives[0].length === 0 && sync.game.objectives[1][0].castleLost,
         'Reconnect snapshots keep Defendor failure private and permanent for its owner');
+    assert(sync.game.executionCounts[0] === 3 && sync.game.executionCounts[1] === 2,
+        'Reconnect snapshots synchronize each player’s execution count');
     state.objectives = savedObjectives;
     state.objectiveIntel = [
         [{ type: 'expose-ambition', target: 2, round: 1, objectives: [{ label: 'Host report', points: 3, status: 'in progress' }] }],
@@ -2376,6 +2381,8 @@ async function run() {
     assert(state.fogSight === 'medium', 'Older snapshots must retain the original Medium sight rules');
     relay.connection.emit('data', sync);
     assert(state.fogSight === 'large', 'Reconnecting guests must restore the host-selected fog sight');
+    assert(state.executionCounts[0] === 3 && state.executionCounts[1] === 2,
+        'Guests restore execution counts from the host snapshot');
     relay.connection.emit('data', agreementSync);
     assert(state.phase === 'STARTING_POSITION' && state.startingConfirmed[1] &&
         state.startingProvinces[1] === 5, 'Clients must restore authoritative agreement state');

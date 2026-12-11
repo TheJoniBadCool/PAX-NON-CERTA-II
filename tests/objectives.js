@@ -471,7 +471,7 @@ async function run() {
                 generatedKinds.add(objective.kind);
                 generatedPoints.add(Math.abs(objective.points));
                 assert(objective.points >= 6 && objective.points <= 12);
-                assert(['expansionist', 'monopolist', 'richest', 'army', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist'].includes(objective.kind));
+                assert(['expansionist', 'monopolist', 'richest', 'army', 'executioner', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist'].includes(objective.kind));
                 if (objective.kind === 'defendor') {
                     assert(objective.completed);
                 } else if (objective.kind === 'pacifist') {
@@ -509,7 +509,7 @@ async function run() {
     context.Math.random = Math.random;
     assert.deepEqual([...generatedCounts], [6]);
     assert.deepEqual([...generatedPoints].sort((a, b) => a - b), [6, 7, 8, 9, 10, 11, 12]);
-    for (const kind of ['expansionist', 'monopolist', 'richest', 'army', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist']) {
+    for (const kind of ['expansionist', 'monopolist', 'richest', 'army', 'executioner', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist']) {
         assert(generatedKinds.has(kind), `Expected random objective kind ${kind}`);
     }
     assert(!generatedKinds.has('castle-lord'), 'Castle Lord is no longer a random objective');
@@ -524,6 +524,31 @@ async function run() {
         otherPlayersObjectives, 'Selective objective initialization leaves other players unchanged');
 
     start();
+    state.objectives = [
+        [{ kind: 'executioner', points: 5 }],
+        [{ kind: 'executioner', points: 5 }],
+        [], []
+    ];
+    state.executionCounts = [2, 1, 0, 0];
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 5, 'Executioner scores while strictly leading in executions');
+    assert.equal(state.scores[1], 0);
+    state.executionCounts[1] = 2;
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 0, 'Tied execution counts do not complete Executioner');
+    state.executionCounts[1] = 3;
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 0, 'Another player can steal the Executioner lead');
+    assert.equal(state.scores[1], 5, 'The new execution leader earns Executioner points');
+    assert.match(api.getObjectiveLabel(state.objectives[1][0], 2), /\(3\)$/);
+    state.executionCounts = [0, 0, 0, 0];
+    api.updateObjectiveScores();
+    assert.equal(state.scores[1], 0, 'No executions means no Executioner lead');
+
+    state.executionCounts[0] = 4;
+    start();
+    assert.deepEqual(Array.from(state.executionCounts), Array(players.length).fill(0),
+        'Starting a new game resets execution counts');
     const pacifist = { kind: 'pacifist', label: 'Pacifist: never attack another player',
         points: 6, completed: true };
     state.objectives = [[pacifist], [], [], []];
@@ -975,7 +1000,7 @@ async function run() {
     for (let player = 1; player <= 2; player++) {
         const castle = state.board.flat().find(piece => piece && piece.player === player);
         assert.equal(state.board.flat().filter(piece => piece && piece.player === player).length, 1);
-        assert.equal(castle.contents.length, 7);
+        assert.equal(castle.contents.length, 8);
         assert(state.objectives[player - 1].filter(objective => objective.kind === 'lose')
             .every(objective => objective.castleId === castle.contents.find(unit => unit.type === 'r').castleId),
             'Loss objectives must refer to the physical starting castle');

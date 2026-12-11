@@ -70,6 +70,9 @@ function isValidSavedSetup(setup) {
         return false;
     }
     if (setup.map && !isValidCustomMap(setup.map, setup.board.length)) return false;
+    if (setup.map && setup.board.some((row, r) => row.some((piece, c) =>
+        piece && setup.map.biomes[r][c] === 'river' &&
+        piece.contents?.some(unit => unit.type === 'r')))) return false;
     const pieces = setup.board.flat().filter(Boolean);
     if (pieces.some(piece => !(Number.isInteger(piece.player) &&
         (piece.player >= 1 && piece.player <= PLAYERS.length ||
@@ -94,7 +97,7 @@ function isValidSavedSetup(setup) {
 function isValidCustomMap(map, size, territoryMap = null) {
     if (!map || !Array.isArray(map.biomes) || map.biomes.length !== size ||
         map.biomes.some(row => !Array.isArray(row) || row.length !== size ||
-            row.some(biome => !['plains', 'forest', 'hill', 'mountain'].includes(biome))) ||
+            row.some(biome => !['plains', 'forest', 'hill', 'mountain', 'river'].includes(biome))) ||
         !Array.isArray(map.provinceResources) || map.provinceResources.length !== 16 ||
         !['legacy', 'realistic'].includes(map.provinceDistribution || 'legacy') ||
         !['same', 'small', 'medium', 'large'].includes(map.provinceSizeVariety || 'same')) return false;

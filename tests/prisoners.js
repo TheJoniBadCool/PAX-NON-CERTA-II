@@ -99,6 +99,40 @@ async function fight(candidates, target = [8, 8], sally = false) {
     return { result };
 }
 async function run() {
+    reset();
+    const bankCaptive = captive(2, 1, 'p', 'bank-captive');
+    bankCaptive.riverTransit = { phase: 'embarking', boatId: 'boat', readyRound: 2, destination: [8, 9] };
+    state.board[8][8] = [
+        piece(1, [unit(1, 'n', 'bank-guard')], 'bank-army'),
+        piece(1, [bankCaptive], 'boat')
+    ];
+    assert.equal(api.managePrisoner(1, 'bank-captive', 'execute'), true,
+        'Prisoner actions find a second friendly stack on the same bank');
+    state.phase = 'RESOLVING';
+    api.resolvePrisonerPlans();
+    assert.equal(state.board[8][8].id, 'bank-army');
+    assert.equal(state.deadPieces[1][0].id, 'bank-captive');
+
+    reset();
+    const oldBoatPrisoner = unit(2, 'n', 'old-boat-prisoner');
+    oldBoatPrisoner.riverTransit = { phase: 'embarking', boatId: 'old-boat', readyRound: 2 };
+    state.board[8][8] = piece(1, [unit(1, 'n', 'captor')]);
+    state.phase = 'RESOLVING';
+    api.beginCaptureChoices(1, [oldBoatPrisoner], [8, 8]);
+    keepAll();
+    assert.equal(state.board[8][8].contents[1].riverTransit, undefined,
+        'A captured unit does not retain its former boat transition');
+
+    reset();
+    const boardingGuard = unit(1, 'n', 'boarding-guard');
+    boardingGuard.riverTransit = { phase: 'embarking', boatId: 'boat', readyRound: 2, destination: [8, 9] };
+    state.board[8][8] = piece(1, [boardingGuard], 'boat');
+    state.phase = 'RESOLVING';
+    api.beginCaptureChoices(1, [unit(2, 'n', 'new-captive')], [8, 8]);
+    keepAll();
+    assert.equal(state.board[8][8].contents[1].riverTransit.boatId, 'boat',
+        'A unit captured by a waiting boat joins its transition');
+
     for (const [winnerRoll, expectedPlayer] of [[0.899999, 1], [0.9, 2]]) {
         reset();
         const host = { ...piece(1, ['n', 'k', 'q', 'b'].map(type =>
@@ -238,6 +272,8 @@ async function run() {
     assert.equal(state.scores[0], 0, 'Captured kings must remain alive for objectives');
     assert.equal(api.decideCapture(1, pendingId, 'pawn', 'execute'), true);
     assert.equal(state.deadPieces[1][0].id, 'pawn');
+    assert.equal(state.executionCounts[0], 1, 'Chosen capture executions credit the executing player');
+    assert.equal(state.executionCounts[1], 0, 'Execution counts are not credited to the executed unit owner');
     assert.equal(state.pendingCapture, null);
     state.phase = 'PLANNING';
     state.round = 2;
@@ -491,8 +527,10 @@ async function run() {
     const recruitment = elements.get('castle-recruit-options');
     assert(!recruitment.classList.contains('hidden'));
     assert.match(recruitment.innerHTML, /data-purchase="horse" data-target="castle:shop-tower"/);
-    assert.match(recruitment.innerHTML, /data-purchase="pawn" data-target="castle:shop-tower"/);
-    const purchaseButton = { disabled: false, dataset: { purchase: 'pawn', target: 'castle:shop-tower' } };
+    assert.match(recruitment.innerHTML, /data-purchase="pawn-spear" data-target="castle:shop-tower"/);
+    assert.match(recruitment.innerHTML, /data-purchase="pawn-sword" data-target="castle:shop-tower"/);
+    assert.match(recruitment.innerHTML, /data-purchase="pawn-archer" data-target="castle:shop-tower"/);
+    const purchaseButton = { disabled: false, dataset: { purchase: 'pawn-spear', target: 'castle:shop-tower' } };
     shopPopup.handlers.click.at(-1)({ target: { closest() { return purchaseButton; } } });
     assert.equal(state.board[0][4].contents.length, 3, 'The Castle panel applies recruitment');
     assert.equal(state.provinceRecruitmentUsed[1], true);
@@ -514,6 +552,7 @@ async function run() {
     context.animatePlannedMovements = async moves => {
         animated = true;
         assert.equal(state.deadPieces[1][0].id, 'captive', 'Execution must precede movement animation');
+        assert.equal(state.executionCounts[0], 1, 'Planned prisoner executions count for the executing player');
         assert(logs[0].includes('PRISONER ACTIONS') && logs[1].includes('executed'),
             'Executions must be announced before movement');
         assert.equal(moves.length, 1, 'Prisoner actions must not become movement intents');

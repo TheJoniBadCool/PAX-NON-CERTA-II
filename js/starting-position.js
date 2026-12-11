@@ -83,7 +83,7 @@ function settleLatePlayer(index, province) {
     if (gameState.activePlayers[index] || !getRebelJoinProvinces().includes(province)) {
         throw new Error('The player slot or rebel province is no longer available.');
     }
-    const army = createPlayerCastle(index, Math.random, gameState.progressionMode, 'default');
+    const army = createPlayerCastle(index, Math.random, gameState.progressionMode, LATE_JOIN_ARMY);
     const troops = getPieceContents(army).filter(unit => getUnitType(unit) !== 'r');
     let capital = null;
     gameState.board.forEach((row, r) => row.forEach((square, c) => {

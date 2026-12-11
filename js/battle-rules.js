@@ -1,6 +1,63 @@
 // DOM-independent battle calculations and casualty resolution.
 
+function isRiverBattle(group) {
+    if (group.type === 'TARGET' && Array.isArray(group.targetSquare)) {
+        return getBiome(...group.targetSquare) === 'river';
+    }
+    return group.type === 'SWAP' && group.candidates.length > 0 &&
+        group.candidates.every(candidate => Array.isArray(candidate.from) &&
+            Array.isArray(candidate.to) &&
+            getBiome(...candidate.from) === 'river' && getBiome(...candidate.to) === 'river');
+}
+
+const BATTLE_MATCHUPS = [
+    { attacker: 'lancer', defender: 'cavalry', capacity: 2, bonus: 0.4 },
+    { attacker: 'cavalry', defender: 'archer', capacity: 2, bonus: 0.4 },
+    { attacker: 'cavalry', defender: 'sword', capacity: 1, bonus: 0.2 },
+    { attacker: 'archer', defender: 'lancer', capacity: 1, bonus: 0.2 },
+    { attacker: 'archer', defender: 'sword', capacity: 1, bonus: 0.2 },
+    { attacker: 'sword', defender: 'lancer', capacity: 2, bonus: 0.4 }
+].sort((a, b) => b.bonus - a.bonus);
+
+function getBattleClass(unit) {
+    const type = getUnitType(unit);
+    if (type === 'n') return 'cavalry';
+    if (type !== 'p') return null;
+    return {
+        spear: 'lancer',
+        'bow-and-arrow': 'archer',
+        sword: 'sword'
+    }[unit.pawnWeapon] || null;
+}
+
+function getBattleMatchupBonus(entry, candidates) {
+    return candidates.reduce((bonus, opponent) => {
+        if (opponent === entry || arePlayersFriendly(entry.candidate.player, opponent.candidate.player)) {
+            return bonus;
+        }
+        const attackers = entry.combatContents.map(getBattleClass);
+        const defenders = opponent.combatContents.map(getBattleClass);
+        const matchedDefenders = new Set();
+        BATTLE_MATCHUPS.forEach(matchup => {
+            const targets = defenders.map((type, index) => ({ type, index }))
+                .filter(target => target.type === matchup.defender && !matchedDefenders.has(target.index));
+            let targetIndex = 0;
+            attackers.forEach(type => {
+                if (type !== matchup.attacker || targetIndex >= targets.length) return;
+                let matched = 0;
+                while (targetIndex < targets.length && matched < matchup.capacity) {
+                    matchedDefenders.add(targets[targetIndex++].index);
+                    matched += 1;
+                }
+                if (matched) bonus += matchup.bonus;
+            });
+        });
+        return bonus;
+    }, 0);
+}
+
 function getBattleCandidateData(group) {
+    const riverBattle = isRiverBattle(group);
     const candidates = group.candidates.map(candidate => ({
         candidate,
         contents: candidate.contents || [{
@@ -70,6 +127,11 @@ function getBattleCandidateData(group) {
             penalty + getRoutedStacks(unit) * ROUTED_STRENGTH_PENALTY, 0) / contents.length : 0;
         const terrainBonus = entry.candidate.terrainBonus || 0;
         const moralBonus = Number(entry.candidate.moralBonus) || 0;
+        const matchupBonus = riverBattle ? 0 : getBattleMatchupBonus(entry, candidates);
+        const riverTransitionPenalty = contents.length
+            ? 0.2 * contents.filter(unit => ['embarking', 'disembarking']
+                .includes(unit.riverTransit?.phase)).length / contents.length
+            : 0;
         const casualtyRawWeight = (
             strengthSize * (1 + sizeBonus + bonuses.casualty) +
             experienceBonus + armourBonus
@@ -86,12 +148,14 @@ function getBattleCandidateData(group) {
             armourBonus,
             routedPenalty,
             terrainBonus,
+            riverTransitionPenalty,
             towerDefender,
             towerDefenderBonus,
             moralBonus,
+            matchupBonus,
             totalBonus: sizeBonus + bonuses.win +
                 experienceBonus + armourBonus + terrainBonus + moralBonus +
-                (towerDefenderBonus - 1) - routedPenalty,
+                (towerDefenderBonus - 1) - routedPenalty - riverTransitionPenalty + matchupBonus,
             rawWeight,
             casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_CASUALTY_ODDS_CURVE) * towerDefenderBonus,
             weight: rawWeight * towerDefenderBonus,
@@ -100,8 +164,12 @@ function getBattleCandidateData(group) {
     });
     const combatants = data.filter(entry => entry.combatContents.length > 0);
     const onlyCountedSide = combatants.filter(entry => entry.stackSize > 0);
-    const probabilities = onlyCountedSide.length === 1 && combatants.length > 1
-        ? combatants.map(entry => entry === onlyCountedSide[0] ? 1 : 0)
+    const probabilities = isRiverBattle(group) && combatants.length > 1
+        ? combatants.map(() => 1 / combatants.length)
+        : onlyCountedSide.length === 1 && combatants.length > 1
+        ? combatants.map(entry => entry === onlyCountedSide[0]
+            ? 1 - entry.riverTransitionPenalty
+            : onlyCountedSide[0].riverTransitionPenalty / (combatants.length - 1))
         : getBattleWinProbabilities(combatants.map(entry => entry.totalBonus));
     const totalCasualtyWeight = data.reduce((sum, entry) => sum + entry.casualtyWeight, 0);
     return data.map(entry => ({

@@ -355,7 +355,7 @@ async function resolveAlliedEncounter(group) {
             putPieceAt(...square, {
                 id: army.pieceId, player: army.player,
                 type: getMergedPieceType(army.contents), contents: army.contents
-            });
+            }, army.origins);
         }
     }
     syncSieges();

@@ -11,14 +11,20 @@ chess rules.
 
 ### Game setup
 
-- At game start, the host chooses a 12x12 (default), 16x16, 20x20, or 24x24 board in the lobby.
+- At game start, the host chooses a 12x12 (default), 16x16, 20x20, 24x24, 28x28, or 32x32 board in the lobby.
 - The page opens on the main menu; players create or join an online room.
 - At least two of four players must be selected.
 - With **Corner Position**, Red starts top-left, Blue top-right,
   Green bottom-right, and Yellow bottom-left. Each corner province scales from
   3x3 on a 12x12 board to 4x4, 5x5, or 6x6 on the larger boards.
 - Each selected player receives one castle stack holding the selected roster:
-  the 7-unit default or the 11-unit full army.
+  the 8-unit default or the 10-unit full army. Both contain one Sword Pawn, one
+  Spear Pawn, and one Bow-and-arrow Pawn; the full army additionally has two
+  Bishops and two Horses rather than one of each.
+- Weapon badges appear beside the existing Pawn icons for these starting units.
+  Weapon variants retain the existing Pawn movement and battle rules for now;
+  other Pawn sources, including recruitment, rebels, custom setups, and food
+  rebellions, remain unchanged.
 - Unselected players have no pieces and are marked eliminated from the start.
 - Generated rebel provinces have a Pawn inside their castle and another outside
   on the province resource square, or on a random free square if there is no
@@ -105,8 +111,10 @@ chess rules.
   Pacifist through a voluntary attack. Mission target weights consider points
   and urgency; units can split for conflicting personal goals or leave while
   another unit holds a province or castle. Bishops can approach uninspectable
-  enemies to scout for a named mission target. Bots evaluate visible combat
-  using the battle rules, conservatively estimating hidden units and hill
+  enemies to scout for a named mission target. Executioner bots pursue favorable
+  visible battles against active players and execute held prisoners when that
+  does not conflict with a higher-priority mission; rebel units do not count.
+  Bots evaluate visible combat using the battle rules, conservatively estimating hidden units and hill
   defence, and avoid treating an uninspectable castle garrison as empty. Their
   own besiegers are considered together when evaluating a siege assault.
   Mercenaries favor threatened forces, including castle defenders.
@@ -222,20 +230,22 @@ chess rules.
 
 ### Mercenaries (Multiplayer only)
 
-- One shared pool contains Company A (Pawn, turns 3, 15, 27, ...), B (Horse,
-  turns 6, 18, 30, ...), C (Pawn, turns 9, 21, 33, ...), and D (Horse,
-  turns 12, 24, 36, ...). Purchases are allowed only on these scheduled turns;
-  hired companies are unavailable until returned. Missing a purchase turn or
-  returning early does not change the schedule. Pawns cost 6 Gold, 1 Metal,
-  2 Food; Horses additionally cost 2 Horse resources.
+- One shared pool contains Company A (Sword Pawn, turns 3, 15, 27, ...), B
+  (Spear Pawn, turns 6, 18, 30, ...), C (Archer Pawn, turns 9, 21, 33, ...),
+  and D (Horse, turns 12, 24, 36, ...). Purchases are allowed only on these
+  scheduled turns; hired companies are unavailable until returned. Missing a
+  purchase turn or returning early does not change the schedule. All mercenary
+  companies cost 6 Gold; each bid adds its Gold value. No other resources are
+  required.
 - The cart entry and the sword/plus/coin button beside Lucky Cards open the four
   purchase buttons. Unavailable companies show turns until their next scheduled
   availability after any contract expiry. The icon highlights when a scheduled company is in the pool
   during unlocked planning.
-- An unlocked player with the base resources and a non-besieged on-board merge
-  target can initiate one binding purchase. The host serializes auctions.
-  All active players receive ten-second invitations; only eligible players may
-  accept, including players who already committed. Rejecting or timing out is final.
+- An unlocked player with the base Gold and a non-besieged on-board merge target
+  can initiate one binding purchase. The host serializes auctions. All active
+  players receive ten-second invitations; only players with the Gold for the
+  base price may accept, including players who already committed. Rejecting or
+  timing out is final.
 - If another player accepts, a 15-second auction follows. The initiator is
   the initial leader at zero extra Gold. Bids begin at +1 Gold, immediately take
   the lead, increment the next extra price by one, and add 3 seconds to the
@@ -436,17 +446,17 @@ chess rules.
   Castle purchases also have controls in the Castle unit list; resource sites
   have separate controls in their right-click or long-press popup (also available by keyboard). Disabled actions show colored stockpile/required counts and eligibility
   conditions. Recruitment places the unit in the selected Castle, including when
-  multiple Castles share a province.
+  multiple Castles share a province. It offers a Spear Pawn for 2 Food, 1 Gold,
+  and 1 Stone; a Sword Pawn
+  for 2 Food, 1 Gold, and 1 Metal; an Archer Pawn for 2 Food, 1 Gold, and 1 Wood;
+  and a Horse for 2 Horse, 1 Metal, and 1 Gold. Pawns retain the normal movement
+  and battle rules. Each province can be used once total for any recruit type,
+  and players may have at most six living Pawns and three living Horses at once.
+  Units on the board, retreating units, and prisoners count toward those limits.
   The 12-slice round clock fills one slice per round independently of
   resource-production settings, then resets for the next cycle. Grain bags with
-  downward arrows mark province food decreases after rounds 4, 8, and 12; a scroll marks
-  the end of each mission cycle. Pawns cost
-  2 Food, 1 Wood, and 1 Gold; Horses cost 2 Horse, 1 Metal, and 1 Gold.
-  Both are recruited onto an owned Castle in an orthogonally adjacent province
-  to the current capital. Each province can be used once total for either
-  recruit type, and players may have at most six living Pawns and three living
-  Horses at once. Units on the board, retreating units, and prisoners count
-  toward those limits.
+  downward arrows mark province food decreases after rounds 4, 8, and 12; a scroll
+  marks the end of each mission cycle.
 - Armour can be purchased for a unit in a Castle/Tower stack for 1 Food,
   2 Metal, 2 Wood, and 1 Gold. It is a one-time level 0-to-1 upgrade, available
   during unlocked planning on any round; Towers cannot buy armour, and the previous free armour

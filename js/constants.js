@@ -6,7 +6,8 @@ const PIECE_SVGS = {
     'b': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M9 36h27v3H9zm3-3h21v3H12zm2-3h17l1-6C32 20 28 12 22.5 10c-5.5 2-9.5 10-9.5 17l1 3z"/><circle cx="22.5" cy="8" r="2.5"/><path d="M22.5 15v5M20 17.5h5"/></svg>`,
     'q': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M9 36h27v3H9zm3-3h21v3H12zm-1-3l2.5-16.5L22.5 27l9-10.5L34 30H11z"/><circle cx="9" cy="12" r="2"/><circle cx="15.5" cy="9.5" r="2"/><circle cx="22.5" cy="8.5" r="2"/><circle cx="29.5" cy="9.5" r="2"/><circle cx="36" cy="12" r="2"/></svg>`,
     'k': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M10 36h25v3H10zm3-4h19v4H13zM12 32l2-14 5 5 3.5-9 3.5 9 5-5 2 14H12z"/><path d="M20 14l2.5-5 2.5 5zM22.5 9V5M20 7h5"/></svg>`,
-    'catapult': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M9 37h27v3H9zM15 34h15l-2-17h-3l-1 8-4-8h-3z"/><path d="M19 18c-4-4-5-8-3-12 5 1 8 4 9 8l-2 4zM25 14l12-7-2 8-8 4z"/><circle cx="16" cy="8" r="2"/></svg>`
+    'catapult': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M9 37h27v3H9zM15 34h15l-2-17h-3l-1 8-4-8h-3z"/><path d="M19 18c-4-4-5-8-3-12 5 1 8 4 9 8l-2 4zM25 14l12-7-2 8-8 4z"/><circle cx="16" cy="8" r="2"/></svg>`,
+    'boat': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M4 28h37l-5 9H12zM21 5h3v21h-3zM19 8v17H8zM26 10l10 15H26z"/><path d="M5 40c4-3 7 3 11 0s7 3 11 0 7 3 13-1v3H5z"/></svg>`
 };
 
 const PLAYER_COLORS = [
@@ -71,10 +72,32 @@ function choosePlayerColor(index, color, roster, count) {
     applyPlayerColors(colors);
     return null;
 }
-const BOARD_SIZES = [12, 16, 20, 24];
+const BOARD_SIZES = [12, 16, 20, 24, 28, 32];
 const STARTING_ARMY_PRESETS = {
-    default: ['r', 'b', 'p', 'p', 'n', 'q', 'k'],
-    full: ['r', 'b', 'p', 'p', 'n', 'q', 'b', 'p', 'p', 'n', 'k']
+    default: [
+        { type: 'r' }, { type: 'b' }, { type: 'p', pawnWeapon: 'sword' },
+        { type: 'p', pawnWeapon: 'spear' }, { type: 'p', pawnWeapon: 'bow-and-arrow' },
+        { type: 'n' }, { type: 'q' }, { type: 'k' }
+    ],
+    full: [
+        { type: 'r' }, { type: 'b' }, { type: 'p', pawnWeapon: 'sword' },
+        { type: 'p', pawnWeapon: 'spear' }, { type: 'p', pawnWeapon: 'bow-and-arrow' },
+        { type: 'n' }, { type: 'q' }, { type: 'b' }, { type: 'n' }, { type: 'k' }
+    ]
+};
+const LATE_JOIN_ARMY = [
+    { type: 'r' }, { type: 'b' }, { type: 'p' }, { type: 'p' },
+    { type: 'n' }, { type: 'q' }, { type: 'k' }
+];
+const PAWN_WEAPON_NAMES = {
+    sword: 'Sword',
+    spear: 'Spear',
+    'bow-and-arrow': 'Bow and arrow'
+};
+const PAWN_WEAPON_SVGS = {
+    sword: '<svg class="pawn-weapon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4 6-2-2 6-9 9-4-4zM5 14l5 5m-8 2 6-6"/></svg>',
+    spear: '<svg class="pawn-weapon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22V3m-6 6 6-6 6 6"/></svg>',
+    'bow-and-arrow': '<svg class="pawn-weapon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3c8 4 8 14 0 18M4 12h16m-4-4 4 4-4 4"/></svg>'
 };
 const RESOURCE_TYPES = [
     { key: 'horse', label: 'Horse', icon: '🐎' },

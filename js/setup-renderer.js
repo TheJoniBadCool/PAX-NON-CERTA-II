@@ -20,7 +20,8 @@
             const starting = customMapPreview?.starting;
             const map = getTerritoryMap(gameState.boardSize,
                 starting?.mapSeed ?? document.getElementById('custom-map-seed').value.trim());
-            prepareTerritoryBoard(customSetupBoardEl, map);
+            const displayMap = getRiverDisplayMap(map, starting?.biomes);
+            prepareTerritoryBoard(customSetupBoardEl, displayMap);
             const provinceOwners = starting ? getProvinceOwners(starting.board, map) : null;
             for (let r = 0; r < gameState.boardSize; r++) {
                 for (let c = 0; c < gameState.boardSize; c++) {
@@ -33,7 +34,7 @@
                         const owner = provinceOwners[getProvinceIndex(r, c, gameState.boardSize, map)];
                         if (owner) square.classList.add(`zone-p${owner}`);
                     }
-                    positionTerritorySquare(square, r, c, map);
+                    positionTerritorySquare(square, r, c, displayMap);
                     const piece = gameState.customSetupBoard[r][c];
                     if (piece) {
                         square.classList.add(piece.player === REBEL_PLAYER_ID

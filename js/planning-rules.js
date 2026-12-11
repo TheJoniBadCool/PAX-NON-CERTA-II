@@ -10,6 +10,7 @@ function getPendingHeldIndices(piece, currentPlans) {
 
 function getHeldSelectionUnavailableReason(piece, unit, square) {
     if (isPlayerImmobilized(piece.player)) return 'This player is immobilized by a Stop Sign Lucky Card.';
+    if (getPieceContents(piece).some(isRiverTransitioning)) return 'This stack is embarking or disembarking.';
     if (unit.type === 'r') return 'Towers cannot be unmerged or transferred.';
     if (getSiegeAtSquare(square)) return 'Defending pieces cannot leave a Tower under siege.';
     const plans = gameState.plans[gameState.turnIndex];
@@ -47,6 +48,7 @@ function queueHeldGroupPlan(sourcePiece, selection, destination, targetPiece) {
 
 function detachHeldGroup(move, source) {
     const units = getHeldGroupUnits(source, move);
+    if (getPieceContents(source).some(isRiverTransitioning)) return false;
     if (!units.length || units.some(unit => unit.type === 'r' || !canMoveHeldUnit(unit))) return false;
     const ids = new Set(units.map(unit => unit.id));
     source.contents = getPieceContents(source).filter(unit => !ids.has(unit.id));

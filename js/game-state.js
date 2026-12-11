@@ -6,6 +6,7 @@ class GameState {
     reset() {
         this.board = [];
         this.biomes = [];
+        this.riversEnabled = false;
         this.mapSeed = '';
         this.provinceDistribution = 'legacy';
         this.provinceSizeVariety = 'same';
@@ -31,6 +32,7 @@ class GameState {
         this.pendingPathAction = null;
         this.playerHighlight = null;
         this.selectedSquare = null;
+        this.selectedPieceId = null;
         this.validMoves = [];
         this.lockedPieceIds = new Set();
         this.pendingMerge = null;
@@ -38,6 +40,7 @@ class GameState {
         this.pendingTransfer = null;
         this.retreating = Array.from({ length: PLAYERS.length }, () => []);
         this.deadPieces = Array.from({ length: PLAYERS.length }, () => []);
+        this.executionCounts = Array(PLAYERS.length).fill(0);
         this.sieges = [];
         this.progressionMode = 'zero';
         this.nextUnitSequence = Array(PLAYERS.length).fill(1);

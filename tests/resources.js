@@ -759,7 +759,7 @@ const shop = elements.get('resource-purchases-p1');
 const shopOptions = elements.get('resource-purchase-options-p1');
 for (const [action, stock] of [
     [null, {}],
-    ['pawn', { food: 2, wood: 1, gold: 1 }],
+    ['pawn-spear', { food: 2, gold: 1, stone: 1 }],
     ['horse', { horse: 2, metal: 1, gold: 1 }],
     ['armour', { food: 1, metal: 2, wood: 2, gold: 1 }],
     ['castle', { stone: 3, food: 1, wood: 2, gold: 1 }],
@@ -776,7 +776,7 @@ for (const [action, stock] of [
             .some(tag => !/\sdisabled(?:\s|>)/.test(tag)), `${action} is actually purchasable`);
     }
 }
-shopCapital.contents[0].resourceStockpile = { food: 2, wood: 1, gold: 1 };
+shopCapital.contents[0].resourceStockpile = { food: 2, gold: 1, stone: 1 };
 state.board[0][0] = null;
 state.board[0][4] = null;
 api.refreshResourceTotals();
@@ -1182,7 +1182,7 @@ api.updatePlayerCards();
 assert(elements.get('card-p16').inert, 'An emptied slot becomes non-interactive again');
 assert(elements.get('card-p16').className.includes('inactive'));
 const styles = fs.readFileSync('styles.css', 'utf8');
-assert.match(styles, /\.territory-board \.province-resource\s*\{[^}]*font-size:\s*calc\(var\(--piece-font\) \* \.55\)/,
+assert.match(styles, /\.territory-board \.province-resource\s*\{[^}]*font-size:\s*calc\(var\(--piece-font\) \* \.75\)/,
     'Resource icons use the same board-wide scale as pieces');
 assert.doesNotMatch(styles, /\.territory-board \.province-resource-multiple\s*\{/,
     'Multiple resource icons keep the same size instead of shrinking');

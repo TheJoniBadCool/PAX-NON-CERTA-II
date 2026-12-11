@@ -480,7 +480,7 @@
         </div>
     </div>
 
-    <div id="resource-trade-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resource-trade-title">
+    <div id="resource-trade-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="false" aria-labelledby="resource-trade-title">
         <form id="resource-trade-form" class="modal-card resource-trade-card">
             <h2 id="resource-trade-title">Resource exchange</h2>
             <input id="resource-trade-target" type="hidden">
@@ -496,7 +496,7 @@
         </form>
     </div>
 
-    <div id="resource-trade-request-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resource-trade-request-title">
+    <div id="resource-trade-request-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="false" aria-labelledby="resource-trade-request-title">
         <div id="resource-trade-request-card" class="modal-card resource-trade-card">
             <h2 id="resource-trade-request-title">Resource exchange</h2>
             <div id="resource-trade-request-content"></div>
@@ -555,9 +555,12 @@
                                 <option value="16">256 territories</option>
                                 <option value="20">20 × 20</option>
                                 <option value="24">24 × 24</option>
+                                <option value="28">28 × 28</option>
+                                <option value="32">32 × 32</option>
                             </select>
                         </label>
                     </div>
+                    <label><input id="mp-rivers" type="checkbox"> Generate rivers</label>
                     <label class="mp-field" for="mp-fog-sight">Fog of war sight
                         <select id="mp-fog-sight">
                             <option value="small" selected>Small (default)</option>
@@ -637,8 +640,8 @@
                     </label>
                     <label class="mp-field" for="mp-starting-army">Starting army
                         <select id="mp-starting-army">
-                            <option value="default" selected>Default: 2 Pawns, 1 Horse, 1 Bishop, 1 King, 1 Queen, 1 Tower</option>
-                            <option value="full">Current: 4 Pawns, 2 Horses, 2 Bishops, 1 King, 1 Queen, 1 Tower</option>
+                            <option value="default" selected>Default: 1 Sword Pawn, 1 Spear Pawn, 1 Bow-and-arrow Pawn, 1 Horse, 1 Bishop, 1 King, 1 Queen, 1 Tower</option>
+                            <option value="full">Current: 1 Sword Pawn, 1 Spear Pawn, 1 Bow-and-arrow Pawn, 2 Horses, 2 Bishops, 1 King, 1 Queen, 1 Tower</option>
                         </select>
                     </label>
                     <div class="setup-option">
@@ -720,6 +723,7 @@
                             <option value="forest">Forest</option>
                             <option value="hill">Hill</option>
                             <option value="mountain">Mountain</option>
+                            <option value="river">River</option>
                         </select>
                     </label>
                     <label class="mp-field" for="custom-resource-type">Resource
@@ -817,6 +821,7 @@
     <script src="js/map-geometry.js"></script>
     <script src="js/board-utils.js"></script>
     <script src="js/resource-purchases.js"></script>
+    <script src="js/purchase-popups.js"></script>
     <script src="js/mercenaries.js"></script>
     <script src="js/mercenary-ui.js"></script>
     <script src="js/capital-rules.js"></script>

@@ -10,20 +10,99 @@ function pieceContainsPawn(piece) {
     return getPieceContents(piece).some(unit => getUnitType(unit) === 'p');
 }
 
+function findRiverStack(predicate) {
+    return gameState.board.some((row, r) => row.some((square, c) =>
+        gameState.biomes?.[r]?.[c] === 'river' &&
+        getSquarePieces(square).some(predicate)));
+}
+
+function isRiverEmbarkation(from, to) {
+    return getBiome(...from) !== 'river' && getBiome(...to) === 'river';
+}
+
+function isRiverDisembarkation(from, to) {
+    return getBiome(...from) === 'river' && getBiome(...to) !== 'river';
+}
+
+function startRiverTransition(contents, phase, boatId, destination = null) {
+    contents.forEach(unit => {
+        unit.riverTransit = {
+            phase, boatId, readyRound: gameState.round + 1,
+            ...(destination ? { destination: [...destination] } : {})
+        };
+    });
+}
+
+function getRiverDepartures() {
+    const departures = [];
+    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+        getSquarePieces(square).forEach(piece => {
+            const transit = getPieceContents(piece).find(isRiverTransitioning)?.riverTransit;
+            if (!transit || transit.phase !== 'embarking' || transit.readyRound > gameState.round ||
+                isPlayerImmobilized(piece.player) || isEliminatedPiece(piece)) return;
+            const to = transit.destination;
+            if (!Array.isArray(to) || getBiome(...to) !== 'river' ||
+                !getAdjacentMoves(r, c).some(([rr, cc]) => rr === to[0] && cc === to[1])) {
+                logAction(`P${piece.player}'s boat cannot embark: its river destination is no longer reachable.`);
+                return;
+            }
+            departures.push({
+                player: piece.player, pieceId: piece.id, pieceType: piece.type,
+                contents: getPieceContents(piece), from: [r, c], to: [...to],
+                riverDeparture: true
+            });
+        })));
+    return departures;
+}
+
+function finishRiverDisembarkations() {
+    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+        const pieces = getSquarePieces(square);
+        pieces.forEach(piece => getPieceContents(piece).forEach(unit => {
+            if (unit.riverTransit?.phase === 'arrival' &&
+                unit.riverTransit.readyRound <= gameState.round) delete unit.riverTransit;
+        }));
+        const ready = pieces.filter(piece => getPieceContents(piece).some(unit =>
+            unit.riverTransit?.phase === 'disembarking' && unit.riverTransit.readyRound <= gameState.round));
+        ready.forEach(piece => {
+            getPieceContents(piece).forEach(unit => {
+                if (unit.riverTransit?.phase === 'disembarking' &&
+                    unit.riverTransit.readyRound <= gameState.round) delete unit.riverTransit;
+            });
+            const existing = getPiecesAt(r, c).find(other => other.player === piece.player &&
+                other.id !== piece.id && !getPieceContents(other).some(isRiverTransitioning));
+            removePieceAt(r, c, piece.id);
+            if (existing) removePieceAt(r, c, existing.id);
+            const contents = [...(existing ? getPieceContents(existing) : []), ...getPieceContents(piece)];
+            putPieceAt(r, c, { ...piece, id: existing?.id || piece.id,
+                type: getMergedPieceType(contents), contents });
+        });
+    }));
+}
+
 function canMoveWholePiece(piece, plans = gameState.plans[piece.player - 1],
     forceMarch = hasForceMarchAllowance(piece, plans)) {
     if (piece.player === REBEL_PLAYER_ID || isEliminatedPiece(piece) ||
         isPlayerImmobilized(piece.player)) return false;
     const contents = getPlannedPieceContents(piece, plans);
+    if (getPieceContents(piece).some(isRiverTransitioning)) return false;
     return contents.length > 0 && (!isPawnRestTurn() ||
+        findRiverStack(other => other.id === piece.id && other.player === piece.player) ||
         !contents.some(unit => getUnitType(unit) === 'p' || isPrisoner(unit)) ||
         forceMarch);
 }
 
 function canMoveHeldUnit(unit, plans = gameState.plans.flat()) {
     return !isPlayerImmobilized(unit.prisonerOf ?? unit.player) &&
+        !isRiverTransitioning(unit) &&
+        !gameState.board.some(row => row.some(square => getSquarePieces(square).some(piece => {
+            const contents = getPieceContents(piece);
+            return contents.some(other => other.id === unit.id) && contents.some(isRiverTransitioning);
+        }))) &&
         !plans.some(plan => plan.prisonerAction && plan.unitId === unit.id) &&
-        (!isPawnRestTurn() || (getUnitType(unit) !== 'p' && !isPrisoner(unit)));
+        (!isPawnRestTurn() || (getUnitType(unit) !== 'p' && !isPrisoner(unit)) ||
+            findRiverStack(piece => !getPieceContents(piece).some(isRiverTransitioning) &&
+                getPieceContents(piece).some(other => other.id === unit.id)));
 }
 
 function canUnitsTarget(contents, target, player) {
@@ -37,10 +116,11 @@ function canUnitsEnterSquare(contents, square, player) {
 }
 
 // Every mobile army moves across one shared territory edge.
-function getValidMovesForPiece(r, c) {
-    const piece = getPieceAt(r, c, gameState.turnIndex + 1);
+function getValidMovesForPiece(r, c, pieceId = null) {
+    const piece = pieceId ? getPieceByIdAt(r, c, pieceId) : getPieceAt(r, c, gameState.turnIndex + 1);
     if (!piece || isEliminatedPiece(piece) || isPlayerImmobilized(piece.player) ||
         gameState.lockedPieceIds.has(piece.id)) return [];
+    if (getPieceContents(piece).some(isRiverTransitioning)) return [];
     if (getSiegeAtSquare([r, c])) return [];
 
     const attackerSiege = getSiegeForAttacker(piece.id);

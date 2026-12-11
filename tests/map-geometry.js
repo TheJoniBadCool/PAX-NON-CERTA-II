@@ -2,6 +2,11 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const styles = fs.readFileSync('styles.css', 'utf8');
+assert.match(styles, /\.territory-board \.held-count\s*\{[^}]*font-size:\s*calc\(var\(--unit-font\) \* \.19\)/);
+assert.match(styles, /\.territory-board \.capital-board-badge\s*\{[^}]*font-size:\s*calc\(var\(--unit-font\) \* \.20\)/);
+assert.match(styles, /\.territory-board \.capital-board-badge\s*\{[^}]*left:\s*calc\(var\(--site-x\) - var\(--unit-width\) \* \.41\);[^}]*top:\s*calc\(var\(--site-y\) - var\(--unit-height\) \* \.43\)/);
+assert.match(styles, /\.territory-board \.custom-stack-count\s*\{[^}]*font-size:\s*calc\(var\(--unit-font\) \* \.19\)/);
 const context = vm.createContext({ console, randomLevel: () => 0 });
 for (const name of ['constants', 'models', 'game-state', 'setup-utils', 'map-geometry',
     'board-utils', 'resource-purchases', 'movement-rules', 'board-setup', 'bot-observation',
@@ -10,19 +15,80 @@ for (const name of ['constants', 'models', 'game-state', 'setup-utils', 'map-geo
 }
 const api = vm.runInContext(`const gameState = new GameState(); ({
     state: gameState, createTerritoryMap, getTerritoryMap, getTerritoryNeighbors,
-    getTerritoriesInRange, getTerritoryDistance, getProvinceIndex, createStartingBoard,
+    getRiverDisplayMap, getTerritoriesInRange, getTerritoryDistance, getProvinceIndex, createStartingBoard,
     initBoard, getTowerGate, isTowerPiece, getAdjacentMoves, getValidMovesForPiece,
     getFogVisibility, hasNearbyBishop, createUnit, getBotObservation, bots: BotPlayers,
-    getPathActionKind
+    getPathActionKind, getTerritoryPieceSize, positionTerritorySquare
 })`, context);
 for (const size of [12, 16]) {
     for (const seed of ['map-a', 'map-b', '12345']) {
         const map = api.createTerritoryMap(size, seed);
+        const riverBiomes = Array.from({ length: size }, () => Array(size).fill('plains'));
+        const riverRow = Math.floor(size / 2);
+        riverBiomes[riverRow].fill('river');
+        const riverMap = api.getRiverDisplayMap(map, riverBiomes);
+        assert.strictEqual(api.getRiverDisplayMap(map, riverBiomes), riverMap,
+            'Repeated rendering reuses the river geometry');
+        assert.equal(JSON.stringify(riverMap.provinceCells), JSON.stringify(map.provinceCells));
+        assert.equal(JSON.stringify(riverMap.delaunayEdges), JSON.stringify(map.delaunayEdges));
+        const ratios = [];
+        for (const cell of map.cells.filter(cell => Math.floor(cell.id / size) === riverRow)) {
+            let xx = 0, xy = 0, yy = 0;
+            for (const id of cell.neighbors.filter(id => Math.floor(id / size) === riverRow)) {
+                const dx = map.cells[id].center.x - cell.center.x;
+                const dy = map.cells[id].center.y - cell.center.y;
+                const distance = dx * dx + dy * dy;
+                xx += dx * dx / distance;
+                xy += dx * dy / distance;
+                yy += dy * dy / distance;
+            }
+            if (!xx && !yy) continue;
+            const angle = Math.atan2(2 * xy, xx - yy) / 2;
+            const axis = [Math.cos(angle), Math.sin(angle)];
+            const points = riverMap.cells[cell.id].polygon.map(([x, y]) =>
+                [x * axis[0] + y * axis[1], -x * axis[1] + y * axis[0]]);
+            const along = points.map(point => point[0]);
+            const across = points.map(point => point[1]);
+            ratios.push((Math.max(...along) - Math.min(...along)) /
+                (Math.max(...across) - Math.min(...across)));
+        }
+        assert(ratios.reduce((sum, ratio) => sum + ratio, 0) / ratios.length >= 1.75,
+            'River cells average approximately twice as long as they are wide along the flow');
+        let riverMapArea = 0;
+        riverMap.cells.forEach(cell => {
+            assert(cell.unitSize > 0 && cell.clearance > 0);
+            assert(cell.polygon.every(([x, y], i) => {
+                const b = cell.polygon[(i + 1) % cell.polygon.length];
+                const c = cell.polygon[(i + 2) % cell.polygon.length];
+                riverMapArea += (x * b[1] - b[0] * y) / 2;
+                return x >= -1e-8 && x <= size + 1e-8 && y >= -1e-8 && y <= size + 1e-8 &&
+                    (b[0] - x) * (c[1] - b[1]) - (b[1] - y) * (c[0] - b[0]) >= -1e-7;
+            }), 'Reshaped territories stay convex and inside the board');
+        });
+        assert(Math.abs(riverMapArea - size ** 2) < 1e-5,
+            'Reshaped territories still cover the board');
+        assert(riverMap.pieceSize >= map.pieceSize * 0.74,
+            'Narrow rivers do not make all pieces excessively small');
         assert.equal(JSON.stringify(map), JSON.stringify(api.createTerritoryMap(size, seed)));
         assert.notEqual(JSON.stringify(map), JSON.stringify(api.createTerritoryMap(size, `${seed}-other`)));
         assert.equal(map.cells.length, size ** 2);
         assert.equal(map.pieceSize, Math.min(...map.cells.map(cell => cell.unitSize)),
-            'All pieces use the smallest cell fitted size');
+            'The smallest fitted size sets the base piece size');
+        for (const displayMap of [map, riverMap]) {
+            let enlarged = 0;
+            displayMap.cells.forEach(cell => {
+                const pieceSize = api.getTerritoryPieceSize(cell, displayMap);
+                assert(pieceSize <= cell.unitSize && pieceSize <= displayMap.pieceSize * 1.5);
+                assert(pieceSize >= displayMap.pieceSize);
+                if (pieceSize > displayMap.pieceSize * 1.01) enlarged++;
+                const properties = {};
+                const square = { style: { setProperty: (name, value) => { properties[name] = value; } } };
+                api.positionTerritorySquare(square, Math.floor(cell.id / size), cell.id % size, displayMap);
+                assert.equal(properties['--piece-width'], `${pieceSize / cell.width * 100}%`);
+                assert.equal(properties['--piece-height'], `${pieceSize / cell.height * 100}%`);
+            });
+            assert(enlarged > displayMap.cells.length / 2, 'Most pieces grow beyond the smallest fitted size');
+        }
         const iconScale = map.cells.map(cell => {
             const oldClearance = Math.min(...cell.polygon.map((a, i) => {
                 const b = cell.polygon[(i + 1) % cell.polygon.length];
@@ -39,7 +105,7 @@ for (const size of [12, 16]) {
             assert(cell.polygon.length >= 3 && cell.width > 0 && cell.height > 0);
             assert(Number.isFinite(cell.clearance) && cell.clearance > 0);
             assert(cell.unitSize > 0 && cell.unitSize <= 0.98);
-            assert(map.pieceSize <= cell.unitSize, 'Uniform piece size fits every territory');
+            assert(api.getTerritoryPieceSize(cell, map) <= cell.unitSize, 'Each piece fits its territory');
             for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
                 const x = cell.center.x + dx * cell.unitSize / 2;
                 const y = cell.center.y + dy * cell.unitSize / 2;

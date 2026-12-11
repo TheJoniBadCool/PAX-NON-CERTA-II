@@ -35,7 +35,7 @@ const context = vm.createContext({
     setTimeout(fn) { fn(); }, clearTimeout() {},
     requestAnimationFrame() {}, bindBoardInteractions() {},
     renderBoard() {}, renderCaptureChoices() {}, renderBattleCandidates() {},
-    renderBattleRolls() {}, logAction() {}, logRoundHeader() {},
+    renderBattleRolls() {}, renderBattleLuckyCards() {}, logAction() {}, logRoundHeader() {},
     Multiplayer: {
         isEditingSetup: () => false, isPendingCommit: () => false,
         getBadge: () => ({ text: '', ready: false }), refreshControls() {},
@@ -225,6 +225,156 @@ async function run() {
         assert.match(getElement('piece-tooltip-units').innerHTML, /data-action="execute"/);
         assert.match(getElement('piece-tooltip-units').innerHTML, /data-action="release"/);
     }
+
+    setup(['n']);
+    state.biomes[5][6] = 'river';
+    state.biomes[5][7] = 'river';
+    click(5, 5);
+    click(5, 6);
+    await api.resolveAllMoves();
+    assert.equal(state.round, 2);
+    assert.equal(state.board[5][5].contents[0].riverTransit.phase, 'embarking');
+    assert.equal(state.board[5][6], null, 'Embarkation spends its planning round on the bank');
+    await api.resolveAllMoves();
+    assert.equal(state.round, 3);
+    assert.equal(state.board[5][6].id, 'army', 'The waiting boat enters water on the following round');
+    assert.equal(state.board[5][6].contents[0].riverTransit, undefined);
+    click(5, 6);
+    click(5, 5);
+    await api.resolveAllMoves();
+    assert.equal(state.round, 4);
+    assert.equal(state.board[5][5].contents[0].riverTransit.phase, 'disembarking');
+    assert.equal(state.board[5][6], null);
+    await api.resolveAllMoves();
+    assert.equal(state.round, 5);
+    assert.equal(state.board[5][5].contents[0].riverTransit, undefined,
+        'The boat becomes a land stack after the wait');
+
+    setup(['n']);
+    state.biomes[5][5] = 'river';
+    const bankUnit = api.createUnit(1, 'b', 'bank-unit');
+    api.putPieceAt(5, 6, { id: 'bank-army', player: 1, type: 'b', contents: [bankUnit] });
+    click(5, 5);
+    click(5, 6);
+    assert.equal(state.plans[0].length, 1, 'Landing beside a friendly stack does not request a merge');
+    await api.resolveAllMoves();
+    assert(Array.isArray(state.board[5][6]), 'A landing boat stays separate from a friendly land stack');
+    assert.equal(state.board[5][6].length, 2);
+    const landingBoat = state.board[5][6].find(piece =>
+        piece.contents.some(unit => unit.riverTransit?.phase === 'disembarking'));
+    assert(landingBoat, 'The landing boat retains its waiting state');
+    await api.resolveAllMoves();
+    assert(!Array.isArray(state.board[5][6]), 'Landing units merge after their waiting round');
+    assert.equal(state.board[5][6].contents.length, 2);
+
+    setup(['n']);
+    state.biomes[5][5] = 'river';
+    state.biomes[4][6] = 'river';
+    api.putPieceAt(4, 6, { id: 'second-boat', player: 1, type: 'n',
+        contents: [api.createUnit(1, 'n', 'second-boat-unit')] });
+    state.plans[0] = [
+        { pieceId: 'army', from: [5, 5], to: [5, 6] },
+        { pieceId: 'second-boat', from: [4, 6], to: [5, 6] }
+    ];
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][6].length, 2, 'Multiple landing boats wait separately');
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][6].contents.length, 2, 'Multiple landing boats merge after waiting');
+
+    setup(['n']);
+    state.biomes[5][5] = 'river';
+    api.putPieceAt(4, 6, { id: 'later-bank-army', player: 1, type: 'n',
+        contents: [api.createUnit(1, 'n', 'later-bank-unit')] });
+    click(5, 5);
+    click(5, 6);
+    await api.resolveAllMoves();
+    click(4, 6);
+    click(5, 6);
+    assert.equal(state.pendingMerge, null, 'A waiting boat does not offer a premature merge');
+    assert.equal(state.plans[0].length, 1, 'An army may move to the waiting boat’s bank');
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][6].contents.length, 2, 'Bank armies merge after disembarkation');
+
+    setup(['n']);
+    state.biomes[5][6] = 'river';
+    const approaching = api.createUnit(1, 'b', 'approaching');
+    api.putPieceAt(4, 5, { id: 'approaching-army', player: 1, type: 'b', contents: [approaching] });
+    click(5, 5);
+    click(5, 6);
+    click(4, 5);
+    click(5, 5);
+    button('btn-merge-confirm');
+    await api.resolveAllMoves();
+    assert(Array.isArray(state.board[5][5]), 'An embarking boat and land arrival stay separate');
+    assert.equal(state.board[5][5].length, 2);
+    api.handleSquareClick(5, 5, 1, 'approaching-army');
+    assert.equal(state.selectedPieceId, 'approaching-army',
+        'The separate friendly land stack can be selected by its icon');
+    assert(state.validMoves.length, 'The land stack can move while the boat waits');
+    state.selectedSquare = null;
+    state.validMoves = [];
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][6].id, 'army', 'The original boat continues into the river');
+    assert.equal(state.board[5][5].id, 'approaching-army', 'The other army remains on land');
+
+    const prisonerBoat = setup(['p']);
+    prisonerBoat.contents[0].originalPlayer = 2;
+    prisonerBoat.contents[0].prisonerOf = 1;
+    state.biomes[5][6] = 'river';
+    click(5, 5);
+    click(5, 6);
+    await api.resolveAllMoves();
+    const opposingPrisoner = api.createUnit(2, 'p', 'opposing-prisoner');
+    opposingPrisoner.originalPlayer = 1;
+    opposingPrisoner.prisonerOf = 2;
+    api.putPieceAt(5, 6, { id: 'opposing-prisoner-boat', player: 2, type: 'p',
+        contents: [opposingPrisoner] });
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][5].contents[0].riverTransit.phase, 'embarking',
+        'A blocked automatic departure preserves its waiting state');
+    state.board[5][6] = null;
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][6].id, 'army', 'A blocked boat retries when the river is clear');
+
+    setup(['n']);
+    state.biomes[5][6] = 'river';
+    api.putPieceAt(4, 5, { id: 'bank-defender', player: 1, type: 'n',
+        contents: [api.createUnit(1, 'n', 'bank-defender-unit')] });
+    api.putPieceAt(6, 5, { id: 'bank-attacker', player: 2, type: 'n',
+        contents: [api.createUnit(2, 'n', 'bank-attacker-unit')] });
+    click(5, 5);
+    click(5, 6);
+    state.plans[0].push({ pieceId: 'bank-defender', from: [4, 5], to: [5, 5] });
+    state.plans[1].push({ pieceId: 'bank-attacker', from: [6, 5], to: [5, 5] });
+    const bankBattle = api.resolveAllMoves();
+    await Promise.resolve();
+    vm.runInContext('const originalRandom = Math.random; let riverBattleRoll = 0; Math.random = () => riverBattleRoll++ ? 0.99 : 0.01;', context);
+    button('btn-start-battle');
+    button('btn-proceed-battle');
+    await bankBattle;
+    vm.runInContext('Math.random = originalRandom;', context);
+    assert(Array.isArray(state.board[5][5]), 'Battle survivors retain separate bank and boat stacks');
+    assert(state.board[5][5].some(piece => piece.id === 'army' &&
+        piece.contents[0].riverTransit?.phase === 'embarking'));
+    assert(state.board[5][5].some(piece => piece.id === 'bank-defender'));
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][6].id, 'army', 'A surviving boat completes embarkation');
+    assert.equal(state.board[5][5].id, 'bank-defender', 'The land defender remains on the bank');
+
+    const riverCastle = setup(['r', 'n']);
+    riverCastle.contents[0].gate = [0, 1];
+    state.biomes[5][6] = 'river';
+    state.selectedSquare = [5, 5];
+    state.selectedHeldPiece = { from: [5, 5], sourceId: riverCastle.id,
+        unitIds: [riverCastle.contents[1].id] };
+    state.validMoves = [[5, 6]];
+    click(5, 6);
+    await api.resolveAllMoves();
+    assert(Array.isArray(state.board[5][5]), 'Units can embark separately from a castle');
+    assert(state.board[5][5].some(piece => piece.contents.some(unit => unit.type === 'r')));
+    await api.resolveAllMoves();
+    assert.equal(state.board[5][5].contents[0].type, 'r', 'The Tower remains on land');
+    assert.equal(state.board[5][6].contents[0].type, 'n', 'The detached unit boards the river');
 
     setup();
     click(5, 5);

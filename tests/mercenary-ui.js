@@ -17,7 +17,7 @@ const document = {
 function element() {
     const classes = new Set();
     const node = {
-        dataset: {}, disabled: false, children: [], html: '',
+        dataset: {}, style: {}, disabled: false, children: [], html: '',
         classList: {
             add: value => classes.add(value),
             remove: value => classes.delete(value),
@@ -98,26 +98,32 @@ state.board = [[
 state.resources = Array.from({ length: 4 }, () => ({ gold: 100, food: 100, metal: 100, horse: 100 }));
 api.renderMercenaryButton(1, true);
 const shop = elements.get('mercenaries-p1');
-const playerCard = element();
-shop.card = playerCard;
+shop.card = null;
 assert.equal(lucky.insertedBefore, shop, 'The mercenary icon sits immediately beside Lucky Cards');
 assert.match(shop.innerHTML, /<svg/);
 assert(!shop.classList.contains('mercenaries-available'));
 state.round = 3;
 api.renderMercenaryButton(1, true);
 assert(shop.classList.contains('mercenaries-available'));
-for (const resource of ['gold', 'metal', 'food']) {
+for (const resource of ['gold']) {
     state.resources[0][resource] = 0;
     api.renderMercenaryButton(1, true);
     assert(!shop.classList.contains('mercenaries-available'), `No highlight without enough ${resource}`);
     state.resources[0][resource] = 100;
 }
+for (const resource of ['food', 'metal', 'horse']) {
+    state.resources[0][resource] = 0;
+    api.renderMercenaryButton(1, true);
+    assert(shop.classList.contains('mercenaries-available'),
+        `Mercenary availability does not require ${resource}`);
+    state.resources[0][resource] = 100;
+}
 api.renderMercenaryButton(1, true);
 assert(shop.classList.contains('mercenaries-available'), 'Highlight returns when the company is affordable');
-state.round = 6;
+state.round = 12;
 state.resources[0].horse = 0;
 api.renderMercenaryButton(1, true);
-assert(!shop.classList.contains('mercenaries-available'), 'Horse companies require Horse resources to highlight');
+assert(shop.classList.contains('mercenaries-available'), 'Horse companies do not require Horse resources');
 state.resources[0].horse = 100;
 api.renderMercenaryButton(1, true);
 assert(shop.classList.contains('mercenaries-available'));
@@ -135,14 +141,26 @@ const overlay = elements.get('mercenary-overlay');
 let controls = () => overlay.querySelectorAll('[data-mercenary-action]');
 assert.equal(controls().length, 4);
 assert.equal(controls().filter(button => !button.disabled).length, 1);
-assert.equal(overlay.parentElement, playerCard, 'The shop is anchored to the player info panel');
+assert.equal(overlay.parentElement, document.body, 'The shop remains available when controls are docked outside the player card');
 assert(overlay.classList.contains('mercenary-shop-overlay'));
 assert.match(overlay.innerHTML, /aria-modal="false"/);
+click({ closest: selector => selector === '.mercenary-panel' ? {} : null });
+assert(!overlay.classList.contains('hidden'), 'Clicks inside the shop keep it open');
+click({ closest: () => null });
+assert(overlay.classList.contains('hidden'), 'Clicking outside closes the shop');
+click({ closest: selector => selector === '[data-mercenary-open]' ? shop : null });
+handlers.get('keydown').find(handler => !handler.capture).callback({ key: 'Escape' });
+assert(overlay.classList.contains('hidden'), 'Escape closes the shop');
+assert.equal(document.activeElement, shop, 'Escape restores focus to the shop button');
+click({ closest: selector => selector === '[data-mercenary-open]' ? shop : null });
 assert.match(overlay.innerHTML, /Available in: 3/);
+assert.match(overlay.innerHTML, /aria-label="Hire Mercenary Company A - Sword Pawn"/);
+assert.match(overlay.innerHTML, /aria-label="Hire Mercenary Company B - Spear Pawn"/);
+assert.match(overlay.innerHTML, /aria-label="Hire Mercenary Company C - Archer Pawn"/);
 assert.match(overlay.innerHTML, /aria-label="Hire Mercenary Company D - Horse"/);
 assert.equal((overlay.innerHTML.match(/class="mercenary-hire-icon"/g) || []).length, 4);
 assert.equal((overlay.innerHTML.match(/class="mercenary-coin"/g) || []).length, 4);
-assert.match(overlay.innerHTML, /aria-label="6 Gold, 1 Metal, 2 Food, 2 Horse"/);
+assert.match(overlay.innerHTML, /aria-label="6 Gold"/);
 assert(elements.get('mercenary-help').classList.contains('hidden'), 'Rules start collapsed');
 state.resources[0].gold = 1;
 api.renderMercenaryPanel();
@@ -164,15 +182,27 @@ const companyA = controls()[0];
 companyA.focus();
 api.renderMercenaryPanel();
 assert.equal(document.activeElement.dataset.company, 'A', 'Refresh preserves the focused company');
-for (const resource of ['gold', 'metal', 'food', 'horse']) {
+for (const resource of ['gold']) {
     state.round = 6;
     state.resources[0][resource] = 0;
     api.renderMercenaryPanel();
     assert(controls()[1].disabled, `Company B is disabled without enough ${resource}`);
     state.resources[0][resource] = 100;
 }
+for (const resource of ['food', 'metal', 'horse']) {
+    state.round = 6;
+    state.resources[0][resource] = 0;
+    api.renderMercenaryPanel();
+    assert(!controls()[1].disabled, `Company B does not require ${resource}`);
+    state.resources[0][resource] = 100;
+}
 api.renderMercenaryPanel();
 assert(!controls()[1].disabled, 'An available, affordable company is enabled');
+state.round = 12;
+state.resources[0].horse = 0;
+api.renderMercenaryPanel();
+assert(!controls()[3].disabled, 'Company D does not require Horse resources');
+state.resources[0].horse = 100;
 state.round = 4;
 api.renderMercenaryButton(1, true);
 api.renderMercenaryPanel();
@@ -184,7 +214,7 @@ state.mercenaryContracts = [{ companyId: 'A', player: 2, expiresRound: 20 }];
 api.renderMercenaryPanel();
 assert(controls()[0].disabled);
 assert.match(overlay.innerHTML, /Available in: 15/);
-assert.match(overlay.innerHTML, /style="background:#3b82f6" role="img" aria-label="Hired by Blue"/);
+assert.match(overlay.innerHTML, /style="background:[^"]+" role="img" aria-label="Hired by Blue"/);
 assert.doesNotMatch(overlay.innerHTML, /In use/);
 assert.equal(controls().filter(button => !button.disabled).length, 1);
 assert.equal(controls().find(button => !button.disabled).dataset.company, 'D');
@@ -194,12 +224,18 @@ assert(controls().every(button => button.disabled), 'An in-use company cannot be
 state.mercenaryContracts = [];
 api.startMercenaryPurchase(1, 'A', now);
 state.turnIndex = 1;
+Object.assign(overlay.style, { left: '12px', top: '34px', maxHeight: '200px' });
 api.renderMercenaryPanel();
 assert.match(overlay.innerHTML, /Mercenary Company A - Auction/);
 assert.match(overlay.innerHTML, /Started by.*Red/);
 assert.equal(overlay.parentElement, document.body, 'Mandatory auctions retain their overlay');
 assert(!overlay.classList.contains('mercenary-shop-overlay'));
 assert(overlay.classList.contains('mercenary-auction-overlay'), 'Invitations use the centered auction layout');
+handlers.get('keydown').find(handler => !handler.capture).callback({ key: 'Escape' });
+assert(!overlay.classList.contains('hidden'), 'Mandatory auctions cannot be dismissed with Escape');
+assert.equal(overlay.style.left, '');
+assert.equal(overlay.style.top, '');
+assert.equal(overlay.style.maxHeight, '');
 assert.match(overlay.innerHTML, /aria-modal="true"/);
 assert.match(overlay.innerHTML, /aria-label="Enter Auction" title="Enter Auction"[^>]*>.*<span>Enter Auction<\/span>/);
 assert.match(overlay.innerHTML, /aria-label="Leave Auction" title="Leave Auction"[^>]*>.*<span>Leave Auction<\/span>/);
@@ -253,7 +289,7 @@ assert.equal(controls().length, 2);
 assert.equal(controls()[0].dataset.mercenaryAction, 'place');
 assert.equal(controls()[0].dataset.target, 'target');
 assert.equal(controls()[1].dataset.mercenaryAction, 'locate');
-assert.match(overlay.innerHTML, /aria-label="Locate Pawn at A12"/);
+assert.match(overlay.innerHTML, /aria-label="Locate Pawn at T1"/);
 const locate = controls()[1];
 const previousRequest = request;
 const locateClick = () => click({ closest: selector => selector === '[data-mercenary-action]' ? locate : null });

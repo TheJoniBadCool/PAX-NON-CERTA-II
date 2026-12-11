@@ -71,6 +71,9 @@ function addCapturedUnit(player, unit, destination) {
         piece = { id: `captives_${unit.id}_${gameState.round}`, player, contents: [] };
         putPieceAt(r, c, piece);
     }
+    const transit = getPieceContents(piece).find(isRiverTransitioning)?.riverTransit;
+    if (transit) unit.riverTransit = { ...transit };
+    else delete unit.riverTransit;
     piece.contents = [...getPieceContents(piece), unit];
     piece.type = getMergedPieceType(piece.contents);
 }
@@ -122,6 +125,7 @@ function decideCapture(player, captureId, unitId, fate) {
     if (!unit || (unit.originalPlayer ?? unit.player) === REBEL_PLAYER_ID) return false;
     if (fate === 'execute') {
         recordDeadPieces(gameState, [unit]);
+        gameState.executionCounts[player - 1]++;
         logAction(`P${player} executed captured ${getUnitName(unit)}.`);
     } else {
         const captive = {
@@ -149,11 +153,9 @@ function managePrisoner(player, unitId, action) {
         !['execute', 'release'].includes(action)) return false;
     for (let r = 0; r < gameState.boardSize; r++) {
         for (let c = 0; c < gameState.boardSize; c++) {
-            const piece = getPieceAt(r, c, player);
-            if (!piece || piece.player !== player) continue;
-            const contents = getPieceContents(piece);
-            const unit = contents.find(entry => entry.id === unitId && entry.prisonerOf === player);
-            if (!unit) continue;
+            const piece = getPiecesAt(r, c).find(entry => entry.player === player &&
+                getPieceContents(entry).some(unit => unit.id === unitId && unit.prisonerOf === player));
+            if (!piece) continue;
             const plans = gameState.plans[player - 1];
             if (plans.some(move => move.isUnmerge && (move.unitIds || [move.unitId]).includes(unitId))) return false;
             gameState.plans[player - 1] = plans.filter(move =>
@@ -173,7 +175,7 @@ function validatePrisonerPlans(player, plans) {
     return plans.filter(plan => plan.prisonerAction).every(plan => {
         if (!['execute', 'release'].includes(plan.prisonerAction) ||
             plan.from[0] !== plan.to[0] || plan.from[1] !== plan.to[1] || ids.has(plan.unitId)) return false;
-        const piece = getPieceAt(...plan.from, player);
+        const piece = getPieceByIdAt(...plan.from, plan.pieceId);
         const unit = piece && getPieceContents(piece).find(unit => unit.id === plan.unitId);
         if (!piece || piece.id !== plan.pieceId || piece.player !== player ||
             !unit || unit.prisonerOf !== player || plans.some(move =>
@@ -197,7 +199,7 @@ function resolvePrisonerPlans() {
         if (actions.length && !count) logAction('<b>PRISONER ACTIONS</b> — resolved before movement.');
         actions.forEach(plan => {
             const [r, c] = plan.from;
-            const piece = getPieceAt(r, c, index + 1);
+            const piece = getPieceByIdAt(r, c, plan.pieceId);
             const location = getBiome(r, c) === 'forest' ? 'in a forest' :
                 isPubliclyVisiblePiece(piece, [[r, c]]) ? `at ${coordsToNotation(r, c)}` : 'in fog of war';
             const contents = getPieceContents(piece);
@@ -211,6 +213,7 @@ function resolvePrisonerPlans() {
             }
             if (plan.prisonerAction === 'execute') {
                 recordDeadPieces(gameState, [unit]);
+                gameState.executionCounts[index]++;
             } else {
                 const restored = restorePrisoner(unit);
                 if (typeof recordMissionPrisonerRelease === 'function') {

@@ -30,7 +30,8 @@ const elements = {
     'resource-trade-title': {},
     'resource-trade-error': {},
     'resource-trade-amounts': {},
-    'resource-trade-modal': { classList: { remove() {} } },
+    'resource-trade-form': { style: {}, offsetWidth: 200, offsetHeight: 300 },
+    'resource-trade-modal': { classList: { remove() {}, contains() { return false; } } },
     'resource-trade-request-modal': { classList: { add() {} } },
     'resource-purchases-p1': { before(button) { elements[button.id] = button; } }
 };
@@ -40,6 +41,7 @@ const document = {
     createElement() {
         return {
             classList: { toggle() {} },
+            getBoundingClientRect() { return { left: 100, top: 100, bottom: 130, width: 30 }; },
             addEventListener(name, handler) { this[name] = handler; },
             setAttribute(name, value) { this[name] = value; }
         };
@@ -51,7 +53,8 @@ const state = {
     showResourcesToOthers: true, resources: [{ gold: 3 }, { gold: 2 }]
 };
 const context = vm.createContext({
-    document, gameState: state, PLAYERS: [{ name: 'Red' }, { name: 'Blue' }],
+    document, window: { innerWidth: 800, innerHeight: 600 }, gameState: state,
+    PLAYERS: [{ name: 'Red' }, { name: 'Blue' }],
     RESOURCE_TYPES: [{ key: 'gold', label: 'Gold', icon: 'G' }],
     escapeHtml: value => value,
     Multiplayer: { isPendingCommit: () => false },
@@ -97,6 +100,7 @@ assert.equal(button.disabled, false);
 elements['resource-trade-target'].value = '1';
 button.click();
 assert.equal(elements['resource-trade-target'].value, '-1', 'The action button opens a broadcast proposal');
+assert.equal(elements['resource-trade-form'].style.top, '134px', 'The broadcast proposal opens below its button');
 state.committed[0] = true;
 renderButton(1, true);
 assert(button.disabled, 'Committed players cannot initiate a broadcast');

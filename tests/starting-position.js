@@ -57,6 +57,7 @@ const context = vm.createContext({
 context.gameState = vm.runInContext('new GameState()', context);
 const api = vm.runInContext(`({
     state: gameState, createStartingBoard, initBoard, getProvinceIndex, getTowerGate, getPieceContents,
+    cloneBoardWithoutResourceStores, getPawnWeaponName, pawnWeaponBadge,
     chooseStartingProvince, confirmStartingProvince, applyStartingProvinces,
     allStartingProvincesConfirmed, renderStartingPositionSelection, finishStartingPositionSelection,
     initializeCapitals, getProvinceOwners, getStartingProvinceChoices, pickBotStartingProvince,
@@ -111,15 +112,23 @@ assert.equal(defaultChances.filter(chance => chance === 20).length, 8);
 api.state.reset();
 api.state.planningTimeSeconds = 0;
 for (const [preset, expected] of [
-    ['default', { r: 1, b: 1, p: 2, n: 1, q: 1, k: 1 }],
-    ['full', { r: 1, b: 2, p: 4, n: 2, q: 1, k: 1 }]
+    ['default', { r: 1, b: 1, p: 3, n: 1, q: 1, k: 1 }],
+    ['full', { r: 1, b: 2, p: 3, n: 2, q: 1, k: 1 }]
 ]) {
     const generated = api.createStartingBoard([true, false, false, false], 12,
         `starting-army-${preset}`, null, 'zero', '8', 'off', false, null, 'corner', preset);
     const castle = generated.board.flat().find(piece => piece?.player === 1);
+    const contents = api.getPieceContents(castle);
     const counts = Object.fromEntries(api.getPieceContents(castle).map(unit => unit.type)
         .reduce((entries, type) => entries.set(type, (entries.get(type) || 0) + 1), new Map()));
     assert.deepEqual(counts, expected, `The ${preset} starting army must match its selected roster`);
+    assert.deepEqual(copy(contents.map(api.getPawnWeaponName).filter(Boolean).sort()),
+        ['Bow and arrow', 'Spear', 'Sword'], `The ${preset} roster must include each weaponed Pawn once`);
+    assert(contents.filter(unit => api.getPawnWeaponName(unit))
+        .every(unit => api.pawnWeaponBadge(unit).includes('pawn-weapon-icon')));
+    const snapshot = api.cloneBoardWithoutResourceStores(generated.board);
+    assert.deepEqual(copy(api.getPieceContents(snapshot.flat().find(piece => piece?.player === 1))
+        .map(unit => unit.pawnWeapon).filter(Boolean).sort()), ['bow-and-arrow', 'spear', 'sword']);
 }
 for (const size of [12, 16]) {
     const randomProvinces = new Set();
@@ -142,7 +151,7 @@ for (const size of [12, 16]) {
                 piece && api.getProvinceIndex(r, c, size) === province));
             const playerProvince = claimed.includes(province);
             assert.equal(pieces.length, playerProvince ? 1 : 2);
-            if (playerProvince) assert.equal(pieces[0].contents.length, 7);
+            if (playerProvince) assert.equal(pieces[0].contents.length, 8);
             else assert(pieces.every(piece => piece.player === 0));
         }
         random.board.forEach((row, r) => row.forEach((piece, c) => {
@@ -228,7 +237,7 @@ for (const size of [12, 16]) {
     api.state.board.forEach((row, r) => row.forEach((piece, c) => {
         if ([5, 6, 10].includes(api.getProvinceIndex(r, c, size))) {
             if (piece) {
-                assert.equal(piece.contents.length, 7);
+                assert.equal(piece.contents.length, 8);
                 assert.equal(piece.contents.filter(unit => unit.type === 'r').length, 1);
                 assert.deepEqual(copy(api.getTowerGate(piece)), copy(api.getTowerGate(neutral[r][c])));
             }
@@ -247,7 +256,7 @@ assert.equal(api.chooseStartingProvince(0, 0), '');
 assert.equal(api.confirmStartingProvince(0), '');
 api.applyStartingProvinces();
 const fullAgreementCastle = api.state.board.flat().find(piece => piece?.player === 1);
-assert.equal(fullAgreementCastle.contents.length, 11,
+assert.equal(fullAgreementCastle.contents.length, 10,
     "Gentleman's Agreement must apply the selected full roster");
 assert.equal(fullAgreementCastle.contents.filter(unit => unit.type === 'r').length, 1);
 const extraTypes = new Set();
@@ -311,7 +320,7 @@ for (const size of [12, 16]) {
                         piece.contents.some(unit => unit.id === api.state.capitalTowerIds[index]));
                     assert(capital);
                     assert.equal(capital.piece.id, `p${index + 1}_castle`);
-                    assert.equal(capital.piece.contents.length, api.state.startingArmy === 'full' ? 11 : 7);
+                    assert.equal(capital.piece.contents.length, api.state.startingArmy === 'full' ? 10 : 8);
                     if (mode === 'corner') {
                         const corner = [0, 3, 15, 12][index];
                         assert.equal(capital.province, corner);

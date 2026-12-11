@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 const elements = new Map();
+let openMenus = [];
 function element(id) {
     if (!elements.has(id)) {
         const classes = new Set(['hidden']);
@@ -32,13 +33,18 @@ const allianceList = element('pending-alliance-list');
 element('pending-trade-warning').classList.remove('hidden');
 element('pending-alliance-warning').classList.remove('hidden');
 let resolutions = 0;
+const windowHandlers = new Map();
 const context = vm.createContext({
     console, setTimeout() { return 1; }, clearTimeout() {},
     document: {
         getElementById: element,
-        querySelectorAll: selector => selector === '.diplomacy-actions' ? panels : []
+        querySelectorAll: selector => selector === '.diplomacy-actions' ? panels :
+            selector.includes('.resource-purchases[open]') ? openMenus.filter(menu => menu.open) : []
     },
-    window: { innerWidth: 800, innerHeight: 600, addEventListener() {} },
+    window: { innerWidth: 800, innerHeight: 600, addEventListener(type, handler, capture) {
+        if (!windowHandlers.has(type)) windowHandlers.set(type, []);
+        windowHandlers.get(type).push({ handler, capture });
+    } },
     bindBoardInteractions() {}, saveCustomSetup() {}, renderBoard() {},
     initializeObjectives() {}, renderCaptureChoices() {}, renderStartingPositionSelection() {},
     initBoard() {}, Multiplayer: { isPendingCommit: () => false, refreshControls() {}, getBadge: () => ({}) }
@@ -54,6 +60,21 @@ const api = vm.runInContext(`({
     positionResourceTradeRequest, updatePendingTradeWarning, updatePendingAllianceWarning
 })`, context);
 const state = api.state;
+const closeMenusOnClick = windowHandlers.get('click').find(entry =>
+    entry.handler.toString().includes('.resource-purchases[open]')).handler;
+const closeMenusOnEscape = windowHandlers.get('keydown').find(entry =>
+    entry.handler.toString().includes('.resource-purchases[open]')).handler;
+const insideCart = {};
+const cart = { open: true, contains: target => target === insideCart };
+openMenus = [cart];
+closeMenusOnClick({ target: insideCart });
+assert(cart.open, 'Clicks inside the shopping cart keep it open');
+closeMenusOnClick({ target: {} });
+assert(!cart.open, 'Clicking outside closes the shopping cart');
+cart.open = true;
+closeMenusOnEscape({ key: 'Escape' });
+assert(!cart.open, 'Escape closes the shopping cart');
+openMenus = [];
 context.Multiplayer.requestDiplomacy = (target, action) =>
     api.applyDiplomacyAction(state.turnIndex, target, action) === null;
 context.Multiplayer.requestResourceTrade = async (target, action, terms, id) =>
@@ -329,6 +350,14 @@ api.renderPlayerDiplomacy(1);
 assert.match(element('diplomacy-actions-p2').innerHTML, /data-trade-action="propose"/);
 tradeClick('diplomacy-actions-p2', 1, 'propose');
 assert(!element('resource-trade-modal').classList.contains('hidden'));
+assert.equal(element('resource-trade-form').style.top, '334px', 'The proposal opens below the exchange button');
+const dismissTrade = windowHandlers.get('click').find(entry =>
+    entry.capture && entry.handler.toString().includes('tradeProposalModal')).handler;
+dismissTrade({ target: { closest: () => ({}) } });
+assert(!element('resource-trade-modal').classList.contains('hidden'), 'Clicks inside the form keep it open');
+dismissTrade({ target: { closest: () => null } });
+assert(element('resource-trade-modal').classList.contains('hidden'), 'Clicking outside dismisses the proposal');
+tradeClick('diplomacy-actions-p2', 1, 'propose');
 assert.match(element('resource-trade-amounts').innerHTML, /name="give-stone"/);
 assert.match(element('resource-trade-amounts').innerHTML, /name="receive-gold"/);
 const form = element('resource-trade-form');
@@ -347,18 +376,35 @@ async function finishResourceTradeChecks() {
     const requestModal = element('resource-trade-request-modal');
     const requestContent = element('resource-trade-request-content');
     assert(!requestModal.classList.contains('hidden'));
+    dismissTrade({ target: { closest: () => null } });
+    assert(requestModal.classList.contains('hidden'), 'Clicking outside dismisses the request without changing it');
+    assert.equal(state.resourceTrades.length, 1);
+    tradeClick('diplomacy-actions-p2', 1, 'view');
+    const escapeTrade = windowHandlers.get('keydown').at(-1).handler;
+    escapeTrade({ key: 'Escape' });
+    assert(requestModal.classList.contains('hidden'), 'Escape dismisses the exchange');
+    tradeClick('diplomacy-actions-p2', 1, 'view');
     const requestCard = element('resource-trade-request-card');
     assert.equal(requestCard.style.left, '215px');
-    assert.equal(requestCard.style.top, '196px', 'The popup opens above the clicked trade button');
+    assert.equal(requestCard.style.top, '334px', 'The popup opens below the clicked trade button');
     api.positionResourceTradeRequest({
         getBoundingClientRect: () => ({ left: 790, top: 10, bottom: 40, width: 20 })
     });
     assert.equal(requestCard.style.left, '592px', 'The popup stays inside the right edge');
-    assert.equal(requestCard.style.top, '44px', 'The popup flips below when there is no space above');
+    assert.equal(requestCard.style.top, '44px', 'The popup opens below when there is space');
     api.positionResourceTradeRequest({
         getBoundingClientRect: () => ({ left: -20, top: 500, bottom: 530, width: 20 })
     });
     assert.equal(requestCard.style.left, '8px', 'The popup stays inside the left edge');
+    assert.equal(requestCard.style.top, '534px', 'The popup remains below near the bottom');
+    assert.equal(requestCard.style.maxHeight, '58px');
+    requestCard.offsetHeight = 1000;
+    api.positionResourceTradeRequest({
+        getBoundingClientRect: () => ({ left: 300, top: 250, bottom: 280, width: 30 })
+    });
+    assert.equal(requestCard.style.top, '284px');
+    assert.equal(requestCard.style.maxHeight, '308px', 'Oversized exchanges scroll in the space below');
+    requestCard.offsetHeight = 100;
     assert.match(requestContent.innerHTML, /You give:.*4.*you give|You give:.*4.*they give/i);
     assert.match(requestContent.innerHTML, /Cancel exchange/);
     assert.doesNotMatch(requestContent.innerHTML, /Accept exchange/);

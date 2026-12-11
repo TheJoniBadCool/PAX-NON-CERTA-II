@@ -7,7 +7,7 @@ const context = vm.createContext({});
 for (const name of ['constants', 'models', 'map-geometry', 'battle-rules', 'bot-players']) {
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context);
 }
-vm.runInContext('const gameState = { round: 1 };', context);
+vm.runInContext('const gameState = { round: 1, eliminated: Array(PLAYERS.length).fill(false), diplomacy: [] };', context);
 const bots = vm.runInContext('BotPlayers', context);
 
 function fixture() {
@@ -88,13 +88,13 @@ const view = fixture();
     state.builderProgress = { castles: [], resources: [] };
     state.objectives = [{ kind: 'builder', points: 5 }];
     assert(bots.purchasePriority(state, 'castle', 'tower') >
-        bots.purchasePriority(state, 'pawn', 'castle:tower'), 'Builder progress beats routine recruitment');
+        bots.purchasePriority(state, 'pawn-spear', 'castle:tower'), 'Builder progress beats routine recruitment');
     state.objectives = [];
     assert(bots.purchasePriority(state, 'resource', '0:0') >
-        bots.purchasePriority(state, 'pawn', 'castle:tower'), 'Production is valued without Builder');
+        bots.purchasePriority(state, 'pawn-spear', 'castle:tower'), 'Production is valued without Builder');
     state.board[1][2] = [{ id: 'enemy', player: 2, type: 'n',
         contents: [{ id: 'enemy-unit', type: 'n' }] }];
-    assert(bots.purchasePriority(state, 'pawn', 'castle:tower') >
+    assert(bots.purchasePriority(state, 'pawn-spear', 'castle:tower') >
         bots.purchasePriority(state, 'resource', '0:0'), 'Threatened castles prioritize reinforcements');
     state.provinceResources = [[
         { type: 'wood', productionChance: 20 }, { type: 'gold', productionChance: 100 }
@@ -276,10 +276,10 @@ view.objectives = [{ kind: 'richest', points: 5 }, { kind: 'builder', points: 2,
 assert(!bots.purchaseAllowed(view, { gold: 1 }, 'castle'),
     'A higher-value Richest objective takes priority over Builder');
 view.objectives = [{ kind: 'richest', points: 2 }, { kind: 'army', points: 6, completed: false }];
-assert(bots.purchaseAllowed(view, { gold: 1 }, 'pawn'),
+assert(bots.purchaseAllowed(view, { gold: 1 }, 'pawn-spear'),
     'A higher-value Powerful objective can justify recruiting');
 view.objectives[1].completed = true;
-assert(bots.purchaseAllowed(view, { gold: 1 }, 'pawn'),
+assert(bots.purchaseAllowed(view, { gold: 1 }, 'pawn-archer'),
     'A currently leading army can recruit to defend its dynamic objective');
 view.objectives = [];
 view.resources[0] = { food: 1, wood: 8, gold: 5 };
@@ -437,6 +437,38 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     assert(!bots.plan(state).some(order => order.pieceId === 'raider' &&
         order.to[0] === 4 && order.to[1] === 5),
         'The bot does not attack a visibly stronger army');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'hunter', player: 1, type: 'n', contents: [
+        { id: 'hunter-1', type: 'n' }, { id: 'hunter-2', type: 'n' },
+        { id: 'hunter-3', type: 'p' }, { id: 'hunter-4', type: 'b' }
+    ] }];
+    state.board[5][6] = [{ id: 'prey', player: 2, type: 'p',
+        contents: [{ id: 'prey-unit', type: 'p' }] }];
+    state.objectives = [{ kind: 'executioner', points: 6 }];
+    assert(bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner bots pursue a visible, favorable enemy battle');
+    state.board[5][6][0].player = 0;
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner bots do not hunt rebels, whose units cannot be executed');
+}
+{
+    const state = fixture();
+    state.board[1][1][0].contents.push({ id: 'executioner-captive', type: 'q', prisonerOf: 1 });
+    state.objectives = [{ kind: 'executioner', points: 5 }];
+    assert(bots.plan(state).some(order => order.unitId === 'executioner-captive' &&
+        order.prisonerAction === 'execute'),
+    'Executioner bots execute a held prisoner when no higher-priority mission conflicts');
+    state.missions.missions = [{ kind: 'hold-prisoner', status: 'active',
+        targetUnit: { id: 'executioner-captive' }, points: 3 }];
+    assert(!bots.plan(state).some(order => order.unitId === 'executioner-captive' &&
+        order.prisonerAction),
+    'Executioner bots preserve a prisoner needed for a higher-priority mission');
 }
 {
     const state = fixture();

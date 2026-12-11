@@ -1,4 +1,9 @@
 function placeCustomPiece(row, column) {
+    if (gameState.customSetupType === 'r' &&
+        customMapPreview?.starting.biomes[row][column] === 'river') {
+        customSetupStatusEl.innerText = 'Towers cannot be placed on rivers.';
+        return;
+    }
     const player = gameState.customSetupPlayer === PLAYERS.length ? REBEL_PLAYER_ID : gameState.customSetupPlayer + 1;
     const code = player === REBEL_PLAYER_ID ? 'R' : PLAYER_CODES[player - 1];
     const existing = gameState.customSetupBoard[row][column];
@@ -60,7 +65,12 @@ function editCustomSquare(row, column) {
     ensureCustomMap();
     const starting = customMapPreview.starting;
     if (tool === 'biome') {
-        starting.biomes[row][column] = document.getElementById('custom-biome').value;
+        const biome = document.getElementById('custom-biome').value;
+        if (biome === 'river' && isTowerPiece(gameState.customSetupBoard[row][column])) {
+            customSetupStatusEl.innerText = 'Rivers cannot be painted under Towers.';
+            return;
+        }
+        starting.biomes[row][column] = biome;
     } else {
         const province = getProvinceIndex(row, column, gameState.boardSize,
             getTerritoryMap(gameState.boardSize, starting.mapSeed));

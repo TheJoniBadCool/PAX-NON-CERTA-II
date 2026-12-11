@@ -19,6 +19,10 @@ const api = vm.runInContext(`const gameState = new GameState();
        renderResourcePurchaseOptions, renderRequirements, renderPurchaseControl, getPurchaseConditions,
        costs: RESOURCE_PURCHASE_COSTS })`, context);
 const { state } = api;
+assert.deepEqual({ ...api.costs['pawn-spear'] }, { food: 2, gold: 1, stone: 1 });
+assert.deepEqual({ ...api.costs['pawn-sword'] }, { food: 2, gold: 1, metal: 1 });
+assert.deepEqual({ ...api.costs['pawn-archer'] }, { food: 2, gold: 1, wood: 1 });
+assert.equal(api.costs.pawn, undefined, 'Generic Pawn purchases are no longer available');
 state.boardSize = 16;
 state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
 state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
@@ -51,7 +55,8 @@ api.refreshResourceTotals();
 for (const round of [1, 2, 3, 4, 5, 8, 12, 13]) {
     state.round = round;
     for (const [action, target] of [
-        ['pawn', 1], ['horse', 1], ['armour', 'starting-pawn'],
+        ['pawn-spear', 1], ['pawn-sword', 1], ['pawn-archer', 1],
+        ['horse', 1], ['armour', 'starting-pawn'],
         ['castle', capital.tower.id], ['lucky', 'military']
     ]) {
         assert(api.canPurchaseResourceAction(1, action, target),
@@ -59,28 +64,31 @@ for (const round of [1, 2, 3, 4, 5, 8, 12, 13]) {
     }
 }
 state.round = 4;
-assert.equal(api.canPurchaseResourceAction(1, 'pawn', 1), true);
-assert.equal(api.canPurchaseResourceAction(1, 'pawn', 0), true,
+assert.equal(api.canPurchaseResourceAction(1, 'pawn-spear', 1), true);
+assert.equal(api.canPurchaseResourceAction(1, 'pawn-spear', 0), true,
     'Recruitment is allowed in the capital province when unused');
-assert.equal(api.canPurchaseResourceAction(1, 'pawn', 5), true,
+assert.equal(api.canPurchaseResourceAction(1, 'pawn-spear', 5), true,
     'Recruitment is allowed in a non-adjacent province when unused');
 const purchaseOptions = api.renderResourcePurchaseOptions(1);
 assert.match(purchaseOptions, /Lucky Card/);
-for (const action of ['pawn', 'horse', 'armour', 'castle']) {
+for (const action of ['pawn-spear', 'pawn-sword', 'pawn-archer', 'horse', 'armour', 'castle']) {
     assert.match(purchaseOptions, new RegExp(`data-purchase="${action}"`),
         `The player-card shop also offers ${action}`);
 }
-assert.match(purchaseOptions, /data-purchase="pawn" data-target="castle:recruit-tower"[^>]*>/);
-assert.match(purchaseOptions, /data-purchase="pawn" data-target="castle:capital-tower"[^>]*>/);
+for (const action of ['pawn-spear', 'pawn-sword', 'pawn-archer']) {
+    assert.match(purchaseOptions, new RegExp(`data-purchase="${action}" data-target="castle:recruit-tower"[^>]*>`));
+}
+assert.doesNotMatch(purchaseOptions, /data-purchase="pawn"/, 'The generic Pawn purchase is replaced');
+assert.match(purchaseOptions, /data-purchase="pawn-spear" data-target="castle:capital-tower"[^>]*>/);
 assert.match(purchaseOptions, /data-purchase="armour" data-target="starting-pawn"[^>]*>/);
 assert.doesNotMatch(purchaseOptions, /data-purchase="armour" data-target="capital-tower"/,
     'The shop does not offer armour for Towers');
 assert.doesNotMatch(purchaseOptions, /data-target="(?:castle:)?enemy-castle-tower"/);
 assert.equal(api.canPurchaseResourceAction(1, '__proto__'), false);
-assert(api.canPurchaseResourceAction(1, 'pawn', `castle:${recruitProvince.tower.id}`));
-assert(api.canPurchaseResourceAction(1, 'pawn', `castle:${diagonalProvince.tower.id}`));
-assert(api.canPurchaseResourceAction(1, 'pawn', `castle:${capital.tower.id}`));
-assert(!api.canPurchaseResourceAction(1, 'pawn', `castle:${enemyCastle.tower.id}`));
+assert(api.canPurchaseResourceAction(1, 'pawn-spear', `castle:${recruitProvince.tower.id}`));
+assert(api.canPurchaseResourceAction(1, 'pawn-spear', `castle:${diagonalProvince.tower.id}`));
+assert(api.canPurchaseResourceAction(1, 'pawn-spear', `castle:${capital.tower.id}`));
+assert(!api.canPurchaseResourceAction(1, 'pawn-spear', `castle:${enemyCastle.tower.id}`));
 state.round = 3;
 const openOptions = api.renderResourcePurchaseOptions(1);
 assert.match(openOptions, /data-purchase="lucky"[^>]*>/);
@@ -98,14 +106,16 @@ state.phase = 'RESOLVING';
 assert.equal(api.canPurchaseResourceAction(1, 'lucky', 'military'), false, 'Purchases still require planning');
 state.phase = 'PLANNING';
 state.round = 1;
-assert(api.purchaseResourceAction(1, 'pawn', 1));
+assert(api.purchaseResourceAction(1, 'pawn-spear', 1));
 assert.equal(recruitProvince.piece.contents.length, 2);
 assert.equal(recruitProvince.piece.contents.at(-1).name, 'Ap2',
     'Recruit names do not collide with starting units');
+assert.equal(recruitProvince.piece.contents.at(-1).pawnWeapon, 'spear');
 assert.equal(api.getPlayerUnitCount(1, 'p'), 2);
 assert.equal(state.provinceRecruitmentUsed[1], true);
 assert.equal(state.resources[0].food, 198);
-assert.equal(state.resources[0].wood, 199);
+assert.equal(state.resources[0].wood, 200);
+assert.equal(state.resources[0].stone, 199);
 assert.equal(state.resources[0].gold, 199);
 assert.equal(api.canPurchaseResourceAction(1, 'horse', 1), false,
     'Pawn and Horse share the one-time province limit');
@@ -138,10 +148,16 @@ state.board[8][8] = {
 };
 assert.equal(api.getPlayerUnitCount(1, 'p'), 6);
 state.provinceRecruitmentUsed[1] = false;
-assert.equal(api.canPurchaseResourceAction(1, 'pawn', 1), false,
+assert.equal(api.canPurchaseResourceAction(1, 'pawn-spear', 1), false,
     'The six-living-Pawn cap blocks additional recruitment');
 state.provinceRecruitmentUsed[1] = true;
 state.board[8][8] = null;
+const swordRecruit = castle(1, 'sword-recruit', 0, 12);
+const archerRecruit = castle(1, 'archer-recruit', 4, 8);
+assert(api.purchaseResourceAction(1, 'pawn-sword', `castle:${swordRecruit.tower.id}`));
+assert.equal(swordRecruit.piece.contents.at(-1).pawnWeapon, 'sword');
+assert(api.purchaseResourceAction(1, 'pawn-archer', `castle:${archerRecruit.tower.id}`));
+assert.equal(archerRecruit.piece.contents.at(-1).pawnWeapon, 'bow-and-arrow');
 
 state.round = 5;
 assert.equal(api.canPurchaseResourceAction(1, 'lucky', 'military'), true,
@@ -283,8 +299,8 @@ for (let player = 1; player <= 4; player++) {
         'The inline purchase panel is replaced, not duplicated');
 }
 const styles = fs.readFileSync('styles.css', 'utf8');
-assert.match(styles, /\.resource-purchase-options\s*\{[^}]*top:\s*auto;[^}]*bottom:\s*100%;/,
-    'The purchase panel opens above the player card');
+assert.match(styles, /\.resource-purchase-options\s*\{[^}]*position:\s*fixed;/,
+    'Purchase panels use viewport positioning');
 
 state.reset();
 state.boardSize = 16;

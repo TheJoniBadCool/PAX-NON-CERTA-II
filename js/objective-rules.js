@@ -61,6 +61,7 @@ function initializeObjectives(playerIndex = null) {
             },
             () => ({ kind: 'richest', label: 'Richest: have the largest gold stockpile' }),
             () => ({ kind: 'army', label: 'Powerful: have the most living combat units' }),
+            () => ({ kind: 'executioner', label: 'Executioner: execute more pieces than any other player' }),
             () => ({ kind: 'builder', label: 'Builder: upgrade 3 castles and 3 resources' }),
             () => ({ kind: 'clean-dynasty', royalUnits, label: "Clean dynasty: don't let your King and Queen die" }),
             ...(opponents.length ? [homewreckerChoice] : []),
@@ -173,6 +174,10 @@ function getObjectiveLabel(objective, playerId = null) {
         const progress = getBuilderProgress(playerId || gameState.turnIndex + 1);
         return `Builder: upgrade Castles ${progress.castles}/3 and resources ${progress.resources}/3`;
     }
+    if (objective.kind === 'executioner') {
+        const executions = gameState.executionCounts[playerId ? playerId - 1 : gameState.turnIndex] || 0;
+        return `Executioner: execute more pieces than any other player (${executions})`;
+    }
     if (objective.kind === 'homewrecker') return `Homewrecker: ${PLAYERS[objective.targetPlayer - 1].name} is a Horde`;
     if (objective.kind === 'defeat') return `${PLAYERS[objective.targetPlayer - 1].name} is defeated`;
     if (objective.kind === 'protector') return `Protector: ${PLAYERS[objective.targetPlayer - 1].name} is defeated`;
@@ -192,6 +197,7 @@ function updateObjectiveScores() {
     const livingUnits = new Map();
     const castleOwners = new Map();
     const armies = Array(PLAYERS.length).fill(0);
+    const executions = gameState.executionCounts || Array(PLAYERS.length).fill(0);
     const royalPrisoners = Array.from({ length: PLAYERS.length }, () => []);
     const visit = (piece, onBoard) => {
         getPieceContents(piece).forEach(unit => {
@@ -265,6 +271,9 @@ function updateObjectiveScores() {
                     break;
                 case 'army':
                     objective.completed = leads(armies, index);
+                    break;
+                case 'executioner':
+                    objective.completed = leads(executions, index);
                     break;
                 case 'builder':
                     const progress = getBuilderProgress(index + 1);

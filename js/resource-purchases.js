@@ -1,10 +1,17 @@
 const RESOURCE_PURCHASE_COSTS = {
-    pawn: { food: 2, wood: 1, gold: 1 },
+    'pawn-spear': { food: 2, gold: 1, stone: 1 },
+    'pawn-sword': { food: 2, gold: 1, metal: 1 },
+    'pawn-archer': { food: 2, gold: 1, wood: 1 },
     horse: { horse: 2, metal: 1, gold: 1 },
     armour: { food: 1, metal: 2, wood: 2, gold: 1 },
     castle: { stone: 3, food: 1, wood: 2, gold: 1 },
     resource: { stone: 2, wood: 2, food: 2, gold: 1 },
     lucky: null
+};
+const PAWN_PURCHASE_OPTIONS = {
+    'pawn-spear': { label: 'Spear Pawn', pawnWeapon: 'spear' },
+    'pawn-sword': { label: 'Sword Pawn', pawnWeapon: 'sword' },
+    'pawn-archer': { label: 'Archer Pawn', pawnWeapon: 'bow-and-arrow' }
 };
 const LUCKY_CARD_CATEGORIES = {
     military: {
@@ -795,9 +802,10 @@ function getPurchaseConditions(player, action, targetId = null, options = {}) {
         add('Plan unlocked', !gameState.committed[player - 1]);
     }
     if (!validPlayer) return conditions;
-    if (action === 'pawn' || action === 'horse') {
-        const type = action === 'pawn' ? 'p' : 'n';
-        const maximum = action === 'pawn' ? 6 : 3;
+    if (Object.hasOwn(PAWN_PURCHASE_OPTIONS, action) || action === 'horse') {
+        const isPawn = Object.hasOwn(PAWN_PURCHASE_OPTIONS, action);
+        const type = isPawn ? 'p' : 'n';
+        const maximum = isPawn ? 6 : 3;
         const target = getRecruitmentTarget(player, targetId);
         add('Unit limit', getPlayerUnitCount(player, type) < maximum);
         add('Owned Castle', target);
@@ -881,15 +889,17 @@ function purchaseResourceAction(player, action, targetId = null, options = {}) {
     if (!canPurchaseResourceAction(player, action, targetId, options)) return false;
     const cost = getResourcePurchaseCost(action, targetId);
     if (!spendPlayerResources(player, cost)) return false;
-    if (action === 'pawn' || action === 'horse') {
+    if (Object.hasOwn(PAWN_PURCHASE_OPTIONS, action) || action === 'horse') {
         const { castle, province } = getRecruitmentTarget(player, targetId);
-        const type = action === 'pawn' ? 'p' : 'n';
+        const isPawn = Object.hasOwn(PAWN_PURCHASE_OPTIONS, action);
+        const type = isPawn ? 'p' : 'n';
         const { name, sequence } = getNextRecruitmentIdentity(player, type);
         const unit = createUnit(player, type, `purchase_p${player}_${sequence}`, name);
+        if (isPawn) unit.pawnWeapon = PAWN_PURCHASE_OPTIONS[action].pawnWeapon;
         castle.contents = [...getPieceContents(castle), unit];
         castle.type = getMergedPieceType(castle.contents);
         gameState.provinceRecruitmentUsed[province] = true;
-        logAction(`Player ${player} purchased ${action === 'pawn' ? 'a Pawn' : 'a Horse'} in province ${province + 1}.`);
+        logAction(`Player ${player} purchased ${isPawn ? `a ${PAWN_PURCHASE_OPTIONS[action].label}` : 'a Horse'} in province ${province + 1}.`);
     } else if (action === 'armour' || action === 'castle') {
         applyPurchasedUpgrade(player, action, targetId);
     } else if (action === 'resource') {
@@ -931,13 +941,16 @@ function renderResourcePurchaseOptions(player) {
                 }
             }))));
     for (const { unit, province } of castles) {
-        for (const action of ['pawn', 'horse']) {
+        for (const action of Object.keys(PAWN_PURCHASE_OPTIONS)) {
             add(action, `castle:${unit.id}`,
-                `${action === 'pawn' ? 'Pawn' : 'Horse'} · Province ${province + 1} · ${getUnitName(unit)}`);
+                `${PAWN_PURCHASE_OPTIONS[action].label} · Province ${province + 1} · ${getUnitName(unit)}`);
         }
+        add('horse', `castle:${unit.id}`, `Horse · Province ${province + 1} · ${getUnitName(unit)}`);
     }
     if (!castles.length) {
-        add('pawn', null, 'Pawn · No owned Castle');
+        for (const [action, { label }] of Object.entries(PAWN_PURCHASE_OPTIONS)) {
+            add(action, null, `${label} · No owned Castle`);
+        }
         add('horse', null, 'Horse · No owned Castle');
     }
     armourUnits.forEach(unit => add('armour', unit.id, `Armour level 1 · ${getUnitName(unit)}`));
