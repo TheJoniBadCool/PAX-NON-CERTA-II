@@ -122,7 +122,6 @@
         const battleWindow = document.getElementById('battle-window');
         const battleWindowHeader = document.getElementById('battle-window-header');
         const clashResult = document.getElementById('clash-result');
-        const battleCandidatesEl = document.getElementById('battle-candidates');
         const battleRollsEl = document.getElementById('battle-rolls');
         const btnStartBattle = document.getElementById('btn-start-battle');
         const btnProceedBattle = document.getElementById('btn-proceed-battle');
@@ -2664,7 +2663,7 @@
                     }
                     clashOverlay.classList.add('hidden');
                     clearBattleTarget();
-                    battleCandidatesEl.innerHTML = '';
+                    document.getElementById('battle-field-container').innerHTML = '';
                     battleRollsEl.innerHTML = '';
                     btnStartBattle.onclick = null;
                     btnProceedBattle.onclick = null;
@@ -2840,7 +2839,7 @@
                     clashOverlay.classList.add('hidden');
                     clearBattleTarget();
                     closeBattleLuckyCardWindow(battleId);
-                    battleCandidatesEl.innerHTML = '';
+                    document.getElementById('battle-field-container').innerHTML = '';
                     battleRollsEl.innerHTML = '';
                     btnStartBattle.onclick = null;
                     btnProceedBattle.onclick = null;

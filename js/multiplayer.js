@@ -657,6 +657,7 @@ const Multiplayer = (() => {
     }
 
     function admitWaitingPlayers() {
+        if (typeof Tutorial !== 'undefined' && Tutorial.active) return;
         if (!isHost() || !m.started) return;
         m.slots.forEach((slot, index) => {
             if (!slot?.pending) return;
@@ -1051,6 +1052,7 @@ const Multiplayer = (() => {
     }
 
     function runBots(expired) {
+        if (typeof Tutorial !== 'undefined' && Tutorial.active) return Tutorial.runBots();
         if (m.runningBots || !m.started || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return true;
         m.runningBots = true;
         try {
@@ -1705,6 +1707,7 @@ const Multiplayer = (() => {
     }
 
     function onBoardRendered() {
+        if (typeof Tutorial !== 'undefined' && Tutorial.active) Tutorial.scheduleUpdate();
         if (m.role === 'client' && m.started &&
             gameState.phase === 'PLANNING' && !PlanningTimer.expired() &&
             !isMercenaryActionBlocked(m.myIndex + 1) &&
@@ -1746,7 +1749,7 @@ const Multiplayer = (() => {
         return {
             type: 'battle',
             visible: !clashOverlay.classList.contains('hidden'),
-            candidates: battleCandidatesEl.innerHTML,
+            field: $('battle-field-container')?.innerHTML || '',
             result: clashResult.innerText,
             countdown: $('battle-countdown').innerText,
             color: clashResult.style.color,
@@ -2074,7 +2077,8 @@ const Multiplayer = (() => {
         renderCaptureChoices();
         renderBattleLuckyCards(null, message.battleId, message.cardOptions || [],
             message.battleId ? [m.myIndex + 1] : []);
-        battleCandidatesEl.innerHTML = message.candidates;
+        const battleFieldEl = $('battle-field-container');
+        if (battleFieldEl) battleFieldEl.innerHTML = message.field || '';
         clashResult.innerText = message.result === 'Ready' && !message.countdown
             ? 'Ready — the host starts the battle' : message.result;
         $('battle-countdown').innerText = message.countdown || '';
@@ -2135,6 +2139,10 @@ const Multiplayer = (() => {
         const round = gameState.round;
         const mercenaryPlanRevision = gameState.mercenaryPlanRevisions?.[me] || 0;
         const plan = JSON.parse(JSON.stringify(gameState.plans[me]));
+        if (typeof Tutorial !== 'undefined' && Tutorial.active) {
+            hostSetCommit(me, locked, locked ? plan : null);
+            return;
+        }
         m.pendingCommit = locked;
         clearTransientUi();
         refreshControls();
@@ -2518,6 +2526,10 @@ const Multiplayer = (() => {
     }
 
     function onNewGameRequested() {
+        if (typeof Tutorial !== 'undefined' && Tutorial.active) {
+            Tutorial.replay();
+            return;
+        }
         if (!isHost()) {
             if (confirm('Leave this room? You can rejoin with the same room code.')) location.reload();
             return;
@@ -2531,6 +2543,10 @@ const Multiplayer = (() => {
     }
 
     function leaveToMenu() {
+        if (typeof Tutorial !== 'undefined' && Tutorial.active) {
+            Tutorial.exit();
+            return;
+        }
         const message = m.role
             ? 'Leave to the main menu? Other players will lose the host if you are the room creator.'
             : 'Return to the main menu? The current game will be lost.';
@@ -2647,7 +2663,45 @@ const Multiplayer = (() => {
     // Close promptly when possible; the relay also expires missed heartbeats.
     window.addEventListener('pagehide', () => { if (m.peer && !m.peer.destroyed) m.peer.destroy(); });
 
+    function startTutorialLocal() {
+        if (m.peer || m.role === 'client') throw new Error('Leave the online room before starting the tutorial.');
+        PlanningTimer.stop();
+        clearTimeout(m.mercenaryTimer);
+        m.mercenaryTimer = null;
+        m.role = 'host';
+        m.myIndex = 0;
+        m.count = 2;
+        m.started = true;
+        m.pendingCommit = null;
+        m.interceptPending = false;
+        m.interceptUntilRound = 0;
+        m.gameId++;
+        m.botPrepared = Array(PLAYERS.length).fill(null);
+        m.slots = Array(PLAYERS.length).fill(null);
+        m.slots[0] = { name: 'You', connected: true, bot: false };
+        m.slots[1] = { name: 'Practice Bot', connected: true, bot: true };
+        m.roster = m.slots.map(slot => slot ? { name: slot.name, connected: true, bot: slot.bot } : null);
+        PLAYERS[0].name = 'You';
+        PLAYERS[1].name = 'Practice Bot';
+        hideAllModals();
+        $('game-room-code').classList.add('hidden');
+    }
+
+    function endTutorialLocal() {
+        PlanningTimer.stop();
+        clearTimeout(m.mercenaryTimer);
+        m.mercenaryTimer = null;
+        m.started = false;
+        m.role = null;
+        m.slots = Array(PLAYERS.length).fill(null);
+        m.roster = Array(PLAYERS.length).fill(null);
+        gameState.multiplayer = false;
+        showConnectView();
+    }
+
     return {
+        startTutorialLocal,
+        endTutorialLocal,
         showMainMenu,
         isHost,
         syncNow,

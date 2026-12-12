@@ -10,14 +10,15 @@ function isRiverBattle(group) {
             getBiome(...candidate.from) === 'river' && getBiome(...candidate.to) === 'river');
 }
 
+// Every attacker/defender unit pair adds its bonus independently.
 const BATTLE_MATCHUPS = [
-    { attacker: 'lancer', defender: 'cavalry', capacity: 2, bonus: 0.4 },
-    { attacker: 'cavalry', defender: 'archer', capacity: 2, bonus: 0.4 },
-    { attacker: 'cavalry', defender: 'sword', capacity: 1, bonus: 0.2 },
-    { attacker: 'archer', defender: 'lancer', capacity: 1, bonus: 0.2 },
-    { attacker: 'archer', defender: 'sword', capacity: 1, bonus: 0.2 },
-    { attacker: 'sword', defender: 'lancer', capacity: 2, bonus: 0.4 }
-].sort((a, b) => b.bonus - a.bonus);
+    { attacker: 'lancer', defender: 'cavalry', bonus: 0.2 },
+    { attacker: 'cavalry', defender: 'archer', bonus: 0.2 },
+    { attacker: 'sword', defender: 'lancer', bonus: 0.2 },
+    { attacker: 'cavalry', defender: 'sword', bonus: 0.1 },
+    { attacker: 'archer', defender: 'lancer', bonus: 0.1 },
+    { attacker: 'archer', defender: 'sword', bonus: 0.1 }
+];
 
 function getBattleClass(unit) {
     const type = getUnitType(unit);
@@ -30,30 +31,24 @@ function getBattleClass(unit) {
     }[unit.pawnWeapon] || null;
 }
 
-function getBattleMatchupBonus(entry, candidates) {
-    return candidates.reduce((bonus, opponent) => {
-        if (opponent === entry || arePlayersFriendly(entry.candidate.player, opponent.candidate.player)) {
-            return bonus;
-        }
-        const attackers = entry.combatContents.map(getBattleClass);
-        const defenders = opponent.combatContents.map(getBattleClass);
-        const matchedDefenders = new Set();
-        BATTLE_MATCHUPS.forEach(matchup => {
-            const targets = defenders.map((type, index) => ({ type, index }))
-                .filter(target => target.type === matchup.defender && !matchedDefenders.has(target.index));
-            let targetIndex = 0;
-            attackers.forEach(type => {
-                if (type !== matchup.attacker || targetIndex >= targets.length) return;
-                let matched = 0;
-                while (targetIndex < targets.length && matched < matchup.capacity) {
-                    matchedDefenders.add(targets[targetIndex++].index);
-                    matched += 1;
-                }
-                if (matched) bonus += matchup.bonus;
-            });
+function getBattleMatchups(entry, opponent) {
+    if (opponent === entry || arePlayersFriendly(entry.candidate.player, opponent.candidate.player)) return [];
+    const matchups = [];
+    entry.combatContents.forEach(attacker => {
+        const attackerClass = getBattleClass(attacker);
+        opponent.combatContents.forEach(defender => {
+            const defenderClass = getBattleClass(defender);
+            const matchup = BATTLE_MATCHUPS.find(rule =>
+                rule.attacker === attackerClass && rule.defender === defenderClass);
+            if (matchup) matchups.push({ attacker, defenders: [defender], attackerClass, defenderClass, bonus: matchup.bonus });
         });
-        return bonus;
-    }, 0);
+    });
+    return matchups;
+}
+
+function getBattleMatchupBonus(entry, candidates) {
+    return candidates.reduce((bonus, opponent) =>
+        bonus + getBattleMatchups(entry, opponent).reduce((sum, matchup) => sum + matchup.bonus, 0), 0);
 }
 
 function getBattleCandidateData(group) {

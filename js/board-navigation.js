@@ -40,6 +40,16 @@
         render();
     }
 
+    board.addEventListener('board-navigation-reset', () => {
+        scale = 1;
+        x = 0;
+        y = 0;
+        drag = null;
+        touches.clear();
+        pinch = null;
+        render();
+    });
+
     board.addEventListener('wheel', event => {
         event.preventDefault();
         if (safariGestureScale !== null) return;
