@@ -183,7 +183,7 @@ const ctx = {
     customMapPreview: null,
     customSetupStatusEl: element(),
     mainMenuModal: element(), playerSelectionModal: element(), customSetupModal: element(),
-    clashOverlay: element(), battleLogEl: element(), battleCandidatesEl: element(),
+    clashOverlay: element(), battleLogEl: element(),
     clashResult: element(), battleRollsEl: element(), battleTargetSquare: null,
     mergePrompt: element(), pieceTooltip: element(), btnMergeConfirm: element(),
     btnFinishPlan: element(), btnRestart: element(), activePlayerDescEl: element(),

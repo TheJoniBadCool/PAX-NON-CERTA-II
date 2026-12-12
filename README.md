@@ -47,6 +47,40 @@ and resources, but old seeds produce the new geometry and gates are regenerated.
 
 Open `PaxNonCerta.html` directly in a modern browser. No installation, server, or build step is required.
 
+### Interactive tutorial
+
+Choose **Multiplayer → Interactive tutorial** to practice offline against a
+scripted bot, without creating a room. The 46 short, replayable scenarios use the real
+board and controls: a glowing outline and pointing hand show where to tap,
+right-click, or hold. Each lesson states its goal, and every step explains the
+action's purpose, expected outcome and important restrictions alongside its
+visual cue. Steps advance only
+after the required action succeeds. The planning timer is disabled, and the bot
+holds position except in rehearsed simultaneous-movement lessons, accepts
+tutorial alliances and exchanges, and declines mercenary
+auctions. Combat still uses the normal dice and casualty rules.
+
+The tutorial popup opens in the center. Drag its heading with a mouse or touch
+to move it out of the way, or focus the heading and use the arrow keys.
+It stays where you put it between steps and remains inside the viewport.
+
+Use **Practice** to jump between lessons, **Replay** to reset a scenario, and
+**Next** after completing it. Lessons cover movement, routes, castle gates,
+splitting and merging, Pawn rest, terrain and scouting, boats, battles, prisoners,
+retreats, resources, purchases and upgrades, food, diplomacy, exchanges, Lucky
+Cards, sieges, mercenaries, objectives, missions, fog of war, victory, starting
+province selection, and interface controls. The Lucky
+Card catalog shows the complete card set. Finish an active battle before switching
+or exiting; **×** returns to multiplayer choices. Practice never changes an online
+room or its saved setup.
+
+Additional lessons are interleaved with the related basics: private simultaneous
+movement and collisions, all six piece roles, real battle comparisons for army
+size, royal support, terrain, armour, experience and weapon counters, production
+timing and delivery, broadcast exchanges, and the exact costs of recruitment,
+upgrades and each Lucky Card category. Purchase exercises check actual stockpile
+deductions; battle examples retain normal dice and casualty resolution.
+
 Use **Hide Header** to remove the top bar and move the game up; **Show Header** restores it.
 
 The default layout places the board in the center, objectives and missions on the left, and the round clock, planning timer, and plan controls on the right. Each side has eight player panels below its controls, arranged in four rows of two: players 1–8 on the left and 9–16 on the right, numbered left-to-right within each row, from bottom to top. All sixteen panels remain visible; empty slots are darkened and non-interactive. The board grows up to the viewport height when space permits. Use the **Board layout** selector in the header to choose the stacked dashboard, board-left layout, or centered board. Narrow screens retain the stacked layout; the choice is local to the current page and does not affect other players. If the header is hidden, use **Show Header** to access the layout selector.
@@ -175,7 +209,7 @@ All board sizes use the same 16-province grouping. With a different rebel count,
 
 **Fog of war** sight is chosen by the Multiplayer host before starting. **Medium** reveals your owned provinces and provinces sharing territory edges; friendly pieces reveal one graph step, or two for a stack containing a non-prisoner Bishop. **Small** (default) limits province sight to two graph steps beyond owned territories, with the same piece sight. **Large** keeps Medium province sight and increases piece sight to two graph steps, or three with a Bishop. Sight updates with actual positions and castle ownership, not queued plans, and is not remembered after it is lost. Terrain and province colors stay visible under fog. Towers and their gates remain visible everywhere, but concealed garrisons, their counts, prisoners, and recovery badges do not. Forest concealment hides enemy troops and garrisons even inside revealed areas unless your non-prisoner Bishop is adjacent. Each player uses their own sight, including during resolution. Battles reveal their participants and game over reveals the whole board; setup previews remain unfogged. Hidden movements are not animated, and the shared log omits non-battle coordinates concealed from any active player. Like forest concealment, fog is interface-only: multiplayer snapshots still contain the full board.
 
-The compact battle panel shows players side by side, with win odds and small unit icons. Two fighting sides start at 50/50, then add their own total bonus and subtract the opposing total, normally capped at 99%/1%. A larger counted army gains a proportional size bonus of `1 - (smallerArmy / biggerArmy) - 0.40 + ((biggerArmy - smallerArmy - 1) * 0.05)` (1 vs 2: +10%; 2 vs 4: +15%; 1 vs 3: about +32%; 1 vs 4: +45%); if its opponents have zero counted units, it gets +100% and wins with 100% odds. Standard stack size counts Pawns, Horses, and Towers; elite-only battles count all units and omit royal bonuses. Kings (+20%), Queens/Bishops (+10%), XP/armour (+5% per level), terrain, stationary garrisoned Tower defence (+20%, upgraded +120%/+220%), and unit matchups also add to the total bonus, minus average Routed penalties. Lancers (Spear Pawns) gain +40% against up to two Cavalry (Horses); Cavalry gain +40% against up to two Archers and +20% against one Sword Pawn; Archers gain +20% against one Lancer or Sword Pawn; Sword Pawns gain +40% against up to two Lancers. Each attacker earns the listed bonus once when matched with one or more targets up to its stated capacity; a defending unit can be matched only once. Unarmed Pawns have no matchup bonus. Matchup bonuses add to the favored side only and do not apply in river battles. Equal forces with a King, Queen, and Bishop therefore have 90% vs 10% odds against an unmodified enemy. Three or more fighting sides start with equal shares, subtract the average opposing bonus, and redistribute capped shares equally until they total 100%. A sole counted side against zero-count opponents still wins with 100% odds. Prisoner-only sides have 0%; an unopposed fighting side has 100%. Size-adjusted strength continues to affect casualty odds. At displayed win odds of 90.0% or higher, a winning King, Queen, or Bishop has 90% lower final casualty risk, including Routed penalties; defeated capture odds are unchanged. Hover over units and stat badges for names, casualty chances, and bonus details; zero bonuses are omitted. Tap **ⓘ** for battle rules or expand **Rolls** after fighting to inspect the dice results.
+The compact battle panel shows players side by side, with win odds and small unit icons. Two fighting sides start at 50/50, then add their own total bonus and subtract the opposing total, normally capped at 99%/1%. A larger counted army gains a proportional size bonus of `1 - (smallerArmy / biggerArmy) - 0.40 + ((biggerArmy - smallerArmy - 1) * 0.05)` (1 vs 2: +10%; 2 vs 4: +15%; 1 vs 3: about +32%; 1 vs 4: +45%); if its opponents have zero counted units, it gets +100% and wins with 100% odds. Standard stack size counts Pawns, Horses, and Towers; elite-only battles count all units and omit royal bonuses. Kings (+20%), Queens/Bishops (+10%), XP/armour (+5% per level), terrain, stationary garrisoned Tower defence (+20%, upgraded +120%/+220%), and unit matchups also add to the total bonus, minus average Routed penalties. Every attacking unit/defending unit pair that matches a counter adds its bonus independently, so 2 Horses against 2 Sword Pawns add +10% four times (+40%). Hard counters give +20% per pair: Lancers (Spear Pawns) over Cavalry (Horses), Cavalry over Archers, and Sword Pawns over Lancers. Soft counters give +10% per pair: Cavalry over Sword Pawns, and Archers over Lancers and Sword Pawns. Other units in the battle do not reduce these bonuses. Unarmed Pawns have no matchup bonus. Matchup bonuses add to the favored side only and do not apply in river battles. Equal forces with a King, Queen, and Bishop therefore have 90% vs 10% odds against an unmodified enemy. Three or more fighting sides start with equal shares, subtract the average opposing bonus, and redistribute capped shares equally until they total 100%. A sole counted side against zero-count opponents still wins with 100% odds. Prisoner-only sides have 0%; an unopposed fighting side has 100%. Size-adjusted strength continues to affect casualty odds. At displayed win odds of 90.0% or higher, a winning King, Queen, or Bishop has 90% lower final casualty risk, including Routed penalties; defeated capture odds are unchanged. Hover over units and stat badges for names, casualty chances, and bonus details; zero bonuses are omitted. Tap **ⓘ** for battle rules or expand **Rolls** after fighting to inspect the dice results.
 
 Defeated player units either route as before or are captured. The battle winner chooses **Prisoner** or **Execute** for each capture; winner casualties and automatic Tower conquest are unchanged. Defeated non-Tower rebel troops are eliminated instead of joining the winner; surviving rebel defenders in a Sally Out return to their Tower. Prisoners keep their original color and artwork, with captor-colored chains. They move, unmerge, or transfer only on odd rounds and may merge into friendly stacks (including Towers through their gates). They cannot attack, contribute no combat bonuses, and never die or route in battle: an attacking winner captures them, including prisoners held in a defeated mixed stack. Recapturing your own original units restores them to normal service.
 

@@ -2145,7 +2145,7 @@
             box-shadow: none;
         }
 
-        .battle-window > :not(.battle-candidates) {
+        .battle-window > * {
             flex-shrink: 0;
         }
 
@@ -2420,44 +2420,43 @@
             .rules-choice { flex: 1; padding-inline: 0.45rem; }
         }
 
-        .battle-candidates {
-            width: 100%;
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.35rem;
-            min-height: 90px;
-            max-height: 260px;
-            overflow-y: auto;
-        }
-
-        .battle-candidate {
-            min-width: 0;
-            padding: 0.4rem;
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            background: #0b1120;
-            text-align: center;
-        }
-
-        .battle-candidate-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 0.25rem;
-            margin-bottom: 0.3rem;
-        }
-
+        .battle-field-container { width: 100%; display: grid; gap: 0.35rem; max-height: 65vh; overflow-y: auto; }
+.battle-field-wrap { width: 100%; }
+        .battle-field-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.3rem; }
+        .battle-field-side { min-width: 0; padding: 0.35rem; border: 1px solid var(--border-color); border-radius: 8px; background: #0b1120; text-align: center; }
+        .battle-field-side-header { display: flex; align-items: center; justify-content: space-between; gap: 0.2rem; margin-bottom: 0.2rem; }
+        .battle-field-side-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.15rem; }
+        .battle-field {
+    position: relative; width: 100%; overflow: hidden; border: 1px solid var(--border-color); border-radius: 8px;
+    background: radial-gradient(ellipse at center, rgba(120, 90, 40, 0.35), rgba(20, 40, 25, 0.6) 70%), #14231a;
+}
+.battle-field-line { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px dashed rgba(255, 255, 255, 0.15); }
+.battle-field-unit { position: absolute; width: 7.5%; aspect-ratio: 1; transform: translate(-50%, -50%); z-index: 1; display: block; }
+.battle-field-unit .piece-svg { width: 100%; height: 100%; }
+.battle-field-unit.mirrored .piece-svg { transform: scaleX(-1); }
+.battle-field-unit.dead { opacity: 0.3; filter: grayscale(1); }
+.battle-field-unit .pawn-weapon-icon { position: absolute; right: -25%; bottom: -10%; width: 55%; height: 55%; }
+.battle-field-progression { position: absolute; z-index: 3; width: 36%; height: 36%; display: grid; place-items: center; border-radius: 50%; font-size: clamp(5px, 1.5vw, 9px); line-height: 1; font-weight: 900; filter: drop-shadow(0 1px 1px #000); }
+.battle-field-progression.experience { top: -8%; left: -8%; width: auto; height: auto; border-radius: 0; color: #facc15; background: none; font-size: clamp(4px, 1.2vw, 7px); }
+.battle-field-progression.armour { bottom: -8%; left: -8%; background: transparent; }
+.battle-field-progression.armour svg { width: 100%; height: 100%; stroke: #1f2937; stroke-width: 1.5px; }
+.battle-field-progression.armour.level-1 svg { fill: #cd7f32; }
+.battle-field-progression.armour.level-2 svg { fill: #d1d5db; }
+.battle-field-progression.armour.level-3 svg { fill: #facc15; }
+.battle-field-prop-position { position: absolute; z-index: 1; transform: translate(-50%, -50%); width: 7%; aspect-ratio: 1; display: grid; place-items: center; }
+.battle-field-prop-position.right .battle-field-catapult { transform: scaleX(-1); }
+.battle-field-prop { display: grid; place-items: center; width: 100%; height: 100%; font-size: clamp(0.7rem, 3vw, 1.25rem); filter: drop-shadow(0 1px 2px #000); }
+.battle-field-biome-grass { width: 100%; height: 100%; fill: #a3c96b; }
+.battle-field-catapult .piece-svg, .battle-field-tower .piece-svg { width: 100%; height: 100%; fill: #e2e8f0; stroke: #0f172a; stroke-width: 1.2px; }
+.battle-field-status { position: absolute; z-index: 3; top: -12%; right: -12%; width: 40%; height: 40%; border-radius: 50%; font-size: 0.65rem; line-height: 1.15; text-align: center; font-weight: 900; }
+.battle-field-status.dead { color: #fff; background: #dc2626; }
+.battle-field-status.captured { color: #fff; background: #7c3aed; }
+.battle-field-status.routed { color: #0f172a; background: #fff; }
+.battle-field-arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+.battle-field-arrow { pointer-events: stroke; }
         .battle-candidate-title {
             font-size: 0.8rem;
             font-weight: 700;
-        }
-
-        .battle-candidate-icons {
-            display: flex;
-            justify-content: center;
-            gap: 0.15rem;
-            flex-wrap: wrap;
         }
 
         .battle-unit {
@@ -2502,14 +2501,6 @@
         .battle-unit-marker.retreat {
             color: #0f172a;
             background: #fff;
-        }
-
-        .battle-candidate-stats {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 0.2rem;
-            margin-top: 0.3rem;
         }
 
         .battle-stat {
@@ -3576,3 +3567,80 @@
 .player-color-option[aria-pressed="true"] { border-color: #fff; box-shadow: inset 0 0 0 2px #0b1120; }
 .player-color-option:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .player-color-option:disabled { opacity: 0.2; cursor: not-allowed; }
+/* Local practice uses the real controls and a movable coach. */
+.tutorial-coach {
+    position: fixed;
+    z-index: 12000;
+    width: min(280px, calc(100vw - 24px));
+    padding: 12px;
+    border: 2px solid #fbbf24;
+    border-radius: 14px;
+    background: #111827;
+    color: #f8fafc;
+    box-shadow: 0 8px 32px #0008;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+}
+.tutorial-heading, .tutorial-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+.tutorial-heading button {
+    background: transparent;
+    color: inherit;
+    border: 0;
+    font-size: 24px;
+    cursor: pointer;
+}
+.tutorial-heading {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.tutorial-heading.tutorial-dragging { cursor: grabbing; }
+.tutorial-heading:focus-visible { outline: 2px solid #fbbf24; }
+.tutorial-coach label { font-size: 12px; color: #cbd5e1; }
+.tutorial-coach select {
+    width: 100%;
+    margin: 6px 0;
+    background: #1f2937;
+    color: inherit;
+    padding: 6px;
+}
+.tutorial-coach progress { width: 100%; accent-color: #fbbf24; }
+.tutorial-cue { text-align: center; font-size: 32px; min-height: 42px; }
+.tutorial-coach p { margin: 6px 0 12px; font-size: 14px; }
+.tutorial-coach .tutorial-goal { color: #fde68a; line-height: 1.4; }
+.tutorial-goal strong { display: block; }
+.tutorial-coach .tutorial-explanation {
+    color: #cbd5e1;
+    line-height: 1.5;
+    border-top: 1px solid #475569;
+    padding-top: 8px;
+}
+.tutorial-target {
+    pointer-events: auto !important;
+    outline: 3px solid #fbbf24 !important;
+    outline-offset: -3px;
+    animation: tutorial-pulse 1.2s ease-in-out infinite;
+}
+.tutorial-pointer {
+    position: fixed;
+    z-index: 11999;
+    pointer-events: none;
+    font-size: 32px;
+    filter: drop-shadow(0 2px 3px #000);
+    animation: tutorial-point 1s ease-in-out infinite;
+}
+body.tutorial-active .board-map { touch-action: none; }
+body.tutorial-active .square.tutorial-target [data-province-food] { pointer-events: none; }
+@keyframes tutorial-pulse { 50% { filter: brightness(1.4); } }
+@keyframes tutorial-point { 50% { transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+    .tutorial-target, .tutorial-pointer { animation: none; }
+}

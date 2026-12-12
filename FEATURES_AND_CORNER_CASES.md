@@ -908,8 +908,9 @@ chess rules.
 - A King, Queen, or Bishop does not count toward standard-league stack size.
 - The survivor is placed at its intended destination.
 - Collision results and ordinary moves are written to the combat log.
-- Battle cards show each percentage bonus, the combined battle bonus, separate
-  raw strength, and winner casualty/defeated capture percentages. The result panel shows
+- Battle formation panels show win odds, each percentage bonus, and unit
+  casualty/capture odds in tooltips. After the battle, routed, captured, and dead
+  units are marked directly on the formations. The result panel shows
   the winner-selection roll and every casualty roll as percentages.
 - Defeated lone Queens/Kings use 60%/75% base casualty weights, before the usual
   win-probability, pursuit, experience, and siege modifiers. Winners and royals

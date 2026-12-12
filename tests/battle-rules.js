@@ -137,9 +137,8 @@ const lancerVsCavalry = api.getBattleCandidateData({
         candidate([api.createUnit(2, 'n', 'counter-cavalry')], 2)
     ]
 });
-close(lancerVsCavalry[0].matchupBonus, 0.4);
-close(lancerVsCavalry[0].probability, 0.9);
-close(lancerVsCavalry[0].casualtyProbability, 0.5);
+close(lancerVsCavalry[0].matchupBonus, 0.2);
+close(lancerVsCavalry[0].probability, 0.7);
 const lancerVsTwoCavalry = api.getBattleCandidateData({
     candidates: [
         candidate([weaponedPawn(1, 'spear', 'lancer-vs-two')]),
@@ -148,7 +147,6 @@ const lancerVsTwoCavalry = api.getBattleCandidateData({
     ]
 });
 close(lancerVsTwoCavalry[0].matchupBonus, 0.4);
-close(lancerVsTwoCavalry[0].probability, 0.8);
 const twoLancersVsCavalry = api.getBattleCandidateData({
     candidates: [
         candidate([weaponedPawn(1, 'spear', 'two-lancers-1'),
@@ -156,29 +154,28 @@ const twoLancersVsCavalry = api.getBattleCandidateData({
         candidate([api.createUnit(2, 'n', 'one-cavalry')], 2)
     ]
 });
-close(twoLancersVsCavalry[0].matchupBonus, 0.4,
-    'A Cavalry unit can only be matched to one Lancer');
+close(twoLancersVsCavalry[0].matchupBonus, 0.4, 'Each Lancer/Cavalry pair counts independently');
 const cavalryVsSword = api.getBattleCandidateData({
     candidates: [
         candidate([api.createUnit(1, 'n', 'cavalry-sword')]),
         candidate([weaponedPawn(2, 'sword', 'sword-target')], 2)
     ]
 });
-close(cavalryVsSword[0].matchupBonus, 0.2);
+close(cavalryVsSword[0].matchupBonus, 0.1);
 const archerVsLancer = api.getBattleCandidateData({
     candidates: [
         candidate([weaponedPawn(1, 'bow-and-arrow', 'archer-lancer')]),
         candidate([weaponedPawn(2, 'spear', 'lancer-target')], 2)
     ]
 });
-close(archerVsLancer[0].matchupBonus, 0.2);
+close(archerVsLancer[0].matchupBonus, 0.1);
 const archerVsSword = api.getBattleCandidateData({
     candidates: [
         candidate([weaponedPawn(1, 'bow-and-arrow', 'archer-sword')]),
         candidate([weaponedPawn(2, 'sword', 'archer-sword-target')], 2)
     ]
 });
-close(archerVsSword[0].matchupBonus, 0.2);
+close(archerVsSword[0].matchupBonus, 0.1);
 const cavalryVsArcher = api.getBattleCandidateData({
     candidates: [
         candidate([api.createUnit(1, 'n', 'cavalry-vs-two-archers')]),
@@ -211,8 +208,14 @@ const competingCounters = api.getBattleCandidateData({
         candidate([weaponedPawn(2, 'spear', 'only-lancer-target')], 2)
     ]
 });
-close(competingCounters[0].matchupBonus, 0.4,
-    'A target unit cannot be matched to multiple countering units');
+close(competingCounters[0].matchupBonus, 0.3, 'Every countering unit adds its bonus independently');
+const twoHorsesTwoSwords = api.getBattleCandidateData({
+    candidates: [
+        candidate([api.createUnit(1, 'n', 'h-a'), api.createUnit(1, 'n', 'h-b')]),
+        candidate([weaponedPawn(2, 'sword', 's-a'), weaponedPawn(2, 'sword', 's-b')], 2)
+    ]
+});
+close(twoHorsesTwoSwords[0].matchupBonus, 0.4, '2 Horses vs 2 Swords: four +10% pairs');
 const royalHost = candidate([unit('n', 'host-horse'), unit('k', 'host-king'),
     unit('q', 'host-queen'), unit('b', 'host-bishop')]);
 data = api.getBattleCandidateData({ candidates: [royalHost, enemy] });

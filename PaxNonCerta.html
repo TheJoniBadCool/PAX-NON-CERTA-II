@@ -183,7 +183,7 @@
                             </div>
                             <span class="battle-drag-hint" title="Drag to move" aria-label="Drag to move">⠿</span>
                         </div>
-                        <div id="battle-candidates" class="battle-candidates"></div>
+                        <div id="battle-field-container" class="battle-field-container"></div>
                         <details class="battle-explanation">
                             <summary title="Win odds start at 50/50: add your total battle bonus and subtract the enemy's, normally capped at 1%–99%. A counted army facing opponents with zero counted units wins with 100% odds. Size bonus: 1 − (smaller/larger) − 40% + ((larger − smaller − 1) × 5%) (1 vs 2: +10%; 2 vs 4: +15%; 1 vs 3: +32%; 1 vs 4: +45%). Other bonuses: King +20%, Queen/Bishop +10%, XP/armour +5% per level, terrain +25%, garrisoned stationary Tower +20% (upgraded +120%/+220%), minus average Routed penalty. At 90.0% displayed win odds, victorious Kings, Queens and Bishops have 90% lower final casualty risk." aria-label="Battle rules">ⓘ</summary>
                             <div>
@@ -458,6 +458,25 @@
     </div>
 
     <button type="button" id="intercept-inbox" class="btn btn-amber intercept-inbox hidden" aria-label="Open intercepted messages">Intercepted messages</button>
+    <section id="tutorial-coach" class="tutorial-coach hidden" aria-labelledby="tutorial-title">
+        <div id="tutorial-drag-handle" class="tutorial-heading" tabindex="0"
+            aria-label="Move tutorial: drag or use arrow keys" title="Drag to move · Arrow keys to move">
+            <strong id="tutorial-title">Tutorial</strong>
+            <button id="tutorial-exit" type="button" aria-label="Exit tutorial">×</button>
+        </div>
+        <label for="tutorial-lesson">Practice</label>
+        <select id="tutorial-lesson" aria-label="Choose tutorial lesson"></select>
+        <p class="tutorial-goal"><strong>Goal</strong> <span id="tutorial-goal"></span></p>
+        <progress id="tutorial-progress" aria-label="Lesson progress"></progress>
+        <div id="tutorial-cue" class="tutorial-cue" aria-hidden="true"></div>
+        <p id="tutorial-instruction" role="status" aria-live="polite"></p>
+        <p id="tutorial-explanation" class="tutorial-explanation"></p>
+        <div class="tutorial-controls">
+            <button id="tutorial-replay" class="btn btn-secondary" type="button">↻ Replay</button>
+            <button id="tutorial-next" class="btn btn-amber" type="button" disabled>Next →</button>
+        </div>
+    </section>
+    <div id="tutorial-pointer" class="tutorial-pointer hidden" aria-hidden="true">☝</div>
     <section id="private-chat" class="private-chat hidden" role="dialog" aria-labelledby="private-chat-title">
         <div class="private-chat-header">
             <h2 id="private-chat-title">Private chat</h2>
@@ -525,6 +544,7 @@
         <div class="modal-card menu-card">
             <div class="modal-header"><h3>🌐 Multiplayer</h3></div>
             <div id="mp-connect-view" class="modal-body">
+                <button id="btn-mp-tutorial" class="btn btn-amber" type="button">☝ Interactive tutorial<br><small>Practice against scripted bots · No room needed</small></button>
                 <label class="mp-field">Your name
                     <input id="mp-name" type="text" maxlength="16" placeholder="Commander">
                 </label>
@@ -852,6 +872,7 @@
     <script src="js/bot-players.js"></script>
     <script src="js/game.js"></script>
     <script src="js/multiplayer.js"></script>
+    <script src="js/tutorial.js"></script>
     <!--
         The game is intentionally loaded with classic scripts instead of a build step.
         Open this HTML file directly in a browser to run it.
