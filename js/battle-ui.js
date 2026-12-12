@@ -57,11 +57,23 @@ if (typeof document !== 'undefined') {
     });
 }
 
-function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds = new Set()) {
-    const candidateData = getBattleCandidateData(group);
+function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds = new Set(),
+    candidateData = getBattleCandidateData(group)) {
     battleCandidatesEl.innerHTML = candidateData.map(entry => {
         const candidate = entry.candidate;
         const player = getPlayerInfo(candidate.player);
+        const allied = Boolean(candidate.members);
+        const hasTower = entry.contents.some(unit => getUnitType(unit) === 'r');
+        const anyTower = candidateData.some(other => other.contents.some(unit => getUnitType(unit) === 'r'));
+        const stationaryTower = candidateData.some(other => other.candidate.isStationary &&
+            other.contents.some(unit => getUnitType(unit) === 'r'));
+        const winnerSiege = group.type !== 'SALLY' && (allied ? anyTower : entry.towerDefender && !hasTower);
+        const loserSiege = group.type !== 'SALLY' && (allied ? anyTower : stationaryTower);
+        const formatOdds = chance => {
+            const percent = chance * 100;
+            if (percent > 0 && percent < 0.01) return '<0.01';
+            return percent > 0 && percent < 1 ? percent.toFixed(2) : Math.round(percent);
+        };
         const icons = entry.contents
             .map(unit => {
                 const result = candidateResults && candidateResults.get(candidate.pieceId);
@@ -69,20 +81,21 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
                 const isCaptured = result && (result.captured || []).some(captive => captive.id === unit.id);
                 const isRetreating = retreatedUnitIds.has(unit.id) ||
                     result?.routed?.some(other => other.id === unit.id);
-                const winnerCasualtyOdds = Math.round(casualtyChance(
+                const winnerCasualtyOdds = formatOdds(casualtyChance(
                     unit,
                     entry.casualtyProbability,
                     false,
-                    entry.towerDefender,
-                    entry.contents
-                ) * 100);
-                const loserCasualtyOdds = Math.round(casualtyChance(
+                    winnerSiege,
+                    entry.contents,
+                    entry.probability
+                ));
+                const loserCasualtyOdds = formatOdds(casualtyChance(
                     unit,
                     entry.casualtyProbability,
                     true,
-                    entry.towerDefender,
+                    loserSiege,
                     entry.contents
-                ) * 100);
+                ));
                 const experienceBonus = 0.05 * getUnitLevel(unit, 'experience');
                 const armourBonus = 0.05 * getUnitLevel(unit, 'armour');
                 const marker = isCaptured ? '<b class="battle-unit-marker captured">⛓</b>' :
@@ -90,7 +103,7 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
                     isRetreating ? '<b class="battle-unit-marker retreat">⚑</b>' : '';
                 const routed = getRoutedStats(unit);
                 const label = escapeHtml(isPrisoner(unit) || isMercenary(unit) ? `${getUnitDisplayName(unit)} · ${getUnitStats(unit)}${isRetreating ? ' · retreating' : ''}` :
-                    `${getUnitDisplayName(unit)} · XP +${Math.round(experienceBonus * 100)}% · armour +${Math.round(armourBonus * 100)}% · winner casualty ${winnerCasualtyOdds}% · defeated capture ${loserCasualtyOdds}%${routed ? ` · ${routed}` : ''}${isCaptured ? ' · captured' : isDead ? ' · casualty' : isRetreating ? ' · retreating' : ''}`);
+                    `${getUnitDisplayName(unit)} · XP +${Math.round(experienceBonus * 100)}% · armour +${Math.round(armourBonus * 100)}% · winner casualty ${winnerCasualtyOdds}% · defeated capture ${loserCasualtyOdds}%${hasEliteWinnerProtection(unit, entry.probability) ? ' · 90% elite winner casualty reduction' : ''}${routed ? ` · ${routed}` : ''}${isCaptured ? ' · captured' : isDead ? ' · casualty' : isRetreating ? ' · retreating' : ''}`);
                 return `<span class="battle-unit ${getUnitDisplayClass(unit, candidate.members ? unit.player : candidate.player)}" role="img" tabindex="0" title="${label}" aria-label="${label}">
                     ${PIECE_SVGS[getUnitType(unit)]}${pawnWeaponBadge(unit)}${prisonerChain(unit)}${mercenaryBadge(unit)}${marker}
                 </span>`;
@@ -107,10 +120,10 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
             entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average per-unit penalty subtracted from total battle bonus; also reduces casualty strength`) : '',
             entry.riverTransitionPenalty ? battleStat('⛵', `-${Math.round(entry.riverTransitionPenalty * 100)}%`, 'Embarking or disembarking units incur a 20% win-odds penalty, weighted by their share of fighting units.') : '',
             entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% added to total battle bonus; also increases casualty strength`) : '',
-            entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. Only the increase over the original +10%/+5% bonus affects win odds, not casualty odds.`) : '',
+            entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. At 90.0% displayed win odds, winning Kings, Queens and Bishops gain extra casualty protection.`) : '',
             entry.matchupBonus ? battleStat('⚔️', `+${Math.round(entry.matchupBonus * 100)}%`,
-                `Pawn and Cavalry matchup bonus: +${Math.round(entry.matchupBonus * 100)}% to this side’s win odds only.`) : '',
-            entry.moralBonus ? battleStat('🗣', `+${Math.round(entry.moralBonus * 100)}%`, `Moral: +${Math.round(entry.moralBonus * 100)}% battle bonus from Inspiring Speech; affects winner odds only.`) : '',
+                `Pawn and Cavalry matchup bonus: +${Math.round(entry.matchupBonus * 100)}% to this side’s win odds; it can also trigger elite winner protection.`) : '',
+            entry.moralBonus ? battleStat('🗣', `+${Math.round(entry.moralBonus * 100)}%`, `Moral: +${Math.round(entry.moralBonus * 100)}% battle bonus from Inspiring Speech; it can also trigger elite winner protection.`) : '',
             entry.towerDefenderBonus > 1
                 ? battleStat('♜', `+${Math.round((entry.towerDefenderBonus - 1) * 100)}%`,
                     `Stationary Tower defence +${Math.round((entry.towerDefenderBonus - 1) * 100)}% battle bonus · casualty defence ×${entry.towerDefenderBonus}; each Tower contributes 0.5 casualty base strength but counts fully for stack size`) : ''

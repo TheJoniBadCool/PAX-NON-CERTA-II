@@ -107,7 +107,8 @@ function generateBiomes(board, random = Math.random, map = getTerritoryMap(board
             });
             const candidates = squares.filter(([r, c]) => biomes[r][c] === 'plains' &&
                 !isTowerPiece(board[r][c]) &&
-                (biome !== 'mountain' || (!board[r][c] && !protectedGates.has(`${r},${c}`))));
+                !protectedGates.has(`${r},${c}`) &&
+                (biome !== 'mountain' || !board[r][c]));
             const ranked = candidates.map(([r, c]) => {
                 const neighbors = adjacent(r, c);
                 const similar = neighbors.filter(([rr, cc]) => biomes[rr][cc] === biome).length;

@@ -14,9 +14,13 @@ function getBotObservation(player) {
         'prisonerOf', 'prisonerSinceRound', 'mercenaryCompany', 'mercenaryExpiresRound',
         'routedStacks', 'routedUntilRound', 'invisibleUntilRound'
     ];
-    const visibleUnit = unit => Object.fromEntries(unitFields
-        .filter(field => unit[field] !== undefined)
-        .map(field => [field, copy(unit[field])]));
+    const visibleUnit = (unit, own) => ({
+        ...Object.fromEntries(unitFields
+            .filter(field => unit[field] !== undefined)
+            .map(field => [field, copy(unit[field])])),
+        ...(own && unit.riverTransit?.phase !== undefined
+            ? { riverTransit: { phase: unit.riverTransit.phase } } : {})
+    });
     const board = gameState.board.map((row, r) => row.map((_, c) => {
         const visible = getVisiblePieces(r, c, player, visibility);
         return visible.map(piece => {
@@ -25,7 +29,7 @@ function getBotObservation(player) {
                 !isConcealedPiece(piece, r, c, player, visibility);
             if (inspectable) return {
                 id: piece.id, player: piece.player, type: piece.type, inspectable: true,
-                contents: contents.map(visibleUnit)
+                contents: contents.map(unit => visibleUnit(unit, piece.player === player))
             };
             const count = visible.length > 1 ? 1 : contents.length;
             const tower = contents.find(unit => unit.type === 'r');
@@ -42,6 +46,7 @@ function getBotObservation(player) {
     return {
         player,
         round: gameState.round,
+        resourceProductionInterval: getResourceProductionInterval(gameState.resourceProductionInterval),
         boardSize: gameState.boardSize,
         mapSeed: gameState.mapSeed,
         provinceDistribution: gameState.provinceDistribution,

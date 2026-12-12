@@ -59,13 +59,28 @@ const Multiplayer = (() => {
         statusEl.style.color = isError ? '#f87171' : 'var(--text-muted)';
     }
 
+    function lobbyProgression() {
+        let selected = document.querySelector('input[name="mp-progression"]:checked');
+        if (!selected) {
+            selected = document.querySelector('input[name="mp-progression"][value="zero"]');
+            if (!selected) {
+                setStatus('Unit progression options are unavailable. Reload the page before generating a map.', true);
+                return null;
+            }
+            selected.checked = true;
+            setStatus('Unit progression was reset to the default: All level 0.');
+        }
+        return selected.value;
+    }
+
     function lobbyMapSignature(seed) {
         return JSON.stringify({
             count: m.count,
             boardSize: m.boardSize,
+            riversEnabled: $('mp-rivers').checked,
             provinceDistribution: $('mp-province-distribution').value,
             provinceSizeVariety: $('mp-province-size-variety').value,
-            progression: document.querySelector('input[name="mp-progression"]:checked').value,
+            progression: lobbyProgression(),
             resources: $('mp-resource-mode').value,
             resourceBalance: $('mp-resource-balance').value,
             resourceCapitals: $('mp-resource-capitals').checked,
@@ -96,11 +111,12 @@ const Multiplayer = (() => {
             $('mp-map-preview-status').innerText = 'Configure and confirm custom placement before previewing its map.';
             return;
         }
+        const progression = lobbyProgression();
+        if (progression === null) return;
         const seedInput = $('mp-map-seed');
         const seed = seedInput.value.trim() || createRandomMapSeed();
         seedInput.value = seed;
         const activePlayers = PLAYERS.map((_, index) => index < m.count);
-        const progression = document.querySelector('input[name="mp-progression"]:checked').value;
         let starting;
         try {
             starting = createStartingBoard(
@@ -108,7 +124,8 @@ const Multiplayer = (() => {
                 $('mp-resource-mode').value, $('mp-resource-balance').value,
                 $('mp-resource-capitals').checked, custom ? m.setupMap : null, $('mp-setup-mode').value,
                 $('mp-starting-army').value, Number($('mp-starting-province-count').value),
-                $('mp-province-distribution').value, $('mp-province-size-variety').value);
+                $('mp-province-distribution').value, $('mp-province-size-variety').value,
+                $('mp-rivers').checked);
         } catch (error) {
             if (!(error instanceof ResourceBalanceError || error instanceof ProvinceGenerationError)) throw error;
             invalidateLobbyMapPreview(error.message);
@@ -149,7 +166,8 @@ const Multiplayer = (() => {
 
     function hideAllModals() {
         [mainMenuModal, mpModal, gameOverModal, $('custom-setup-modal'), playerNamesModal,
-            $('starting-position-modal'), $('allied-spoils-modal')]
+            $('starting-position-modal'), $('allied-spoils-modal'), $('resource-trade-modal'),
+            $('resource-trade-request-modal')]
             .forEach(modal => modal.classList.add('hidden'));
     }
 
@@ -296,11 +314,14 @@ const Multiplayer = (() => {
 
     function editCustomSetup() {
         if (!isHost() || m.started) return;
+        const progression = lobbyProgression();
+        if (progression === null) return;
         m.editingSetup = true;
         gameState.boardSize = m.boardSize;
+        gameState.riversEnabled = $('mp-rivers').checked;
         gameState.provinceDistribution = $('mp-province-distribution').value;
         gameState.provinceSizeVariety = $('mp-province-size-variety').value;
-        gameState.progressionMode = document.querySelector('input[name="mp-progression"]:checked').value;
+        gameState.progressionMode = progression;
         mpModal.classList.add('hidden');
         showCustomSetup(PLAYERS.map((_, i) => i < m.count),
             m.setupBoard ? cloneSetupBoard(m.setupBoard) : null, m.setupMap);
@@ -669,7 +690,8 @@ const Multiplayer = (() => {
             if (!entry || !isSquare(entry.from) || !isSquare(entry.to)) return null;
             if ((entry.from[0] !== entry.to[0] || entry.from[1] !== entry.to[1]) &&
                 !isAdjacentSquare(entry.from, entry.to)) return null;
-            const piece = getPieceAt(...entry.from, index + 1);
+            const piece = getPieceByIdAt(...entry.from,
+                entry.isUnmerge ? entry.sourcePieceId : entry.pieceId);
             if (!piece || piece.player !== index + 1) return null;
             if (entry.forceMarch !== undefined && entry.forceMarch !== true) return null;
             if (entry.forceMarch && (entry.isUnmerge || entry.siegeAssault ||
@@ -682,6 +704,7 @@ const Multiplayer = (() => {
                 });
                 continue;
             }
+            if (getPieceContents(piece).some(isRiverTransitioning)) return null;
             if (isPlayerImmobilized(index + 1) && !entry.siegeCancel) return null;
             const plannedContents = getPlannedPieceContents(piece, plan);
             const plannedPiece = { ...piece, contents: plannedContents };
@@ -785,7 +808,10 @@ const Multiplayer = (() => {
         m.roster.forEach((entry, index) => {
             PLAYERS[index].name = entry ? cleanName(entry.name, PLAYERS[index].colorName) : PLAYERS[index].colorName;
         });
-        gameState.progressionMode = document.querySelector('input[name="mp-progression"]:checked').value;
+        const progression = lobbyProgression();
+        if (progression === null) return;
+        gameState.progressionMode = progression;
+        gameState.riversEnabled = $('mp-rivers').checked;
         gameState.fogSight = $('mp-fog-sight').value;
         gameState.provinceDistribution = $('mp-province-distribution').value;
         gameState.provinceSizeVariety = $('mp-province-size-variety').value;
@@ -1017,6 +1043,7 @@ const Multiplayer = (() => {
             if (!gameState.eliminated[i] && !gameState.committed[i]) return;
         }
         if (hasPendingPlayerRequests()) return;
+        gameState.resourceTrades = gameState.resourceTrades.filter(trade => trade.to !== -1);
         resolveAllMoves().catch(error => {
             console.error(error);
             toast('Resolution error — see console.');
@@ -1151,7 +1178,9 @@ const Multiplayer = (() => {
             }
         }
         castles.forEach(unit => {
-            purchases.push(['castle', unit.id], ['pawn', `castle:${unit.id}`], ['horse', `castle:${unit.id}`]);
+            purchases.push(['castle', unit.id], ['horse', `castle:${unit.id}`]);
+            Object.keys(PAWN_PURCHASE_OPTIONS).forEach(action =>
+                purchases.push([action, `castle:${unit.id}`]));
         });
         getLuckyUpgradeTargets(player).filter(target => target.action === 'armour')
             .forEach(target => purchases.push(['armour', target.unit.id]));
@@ -1276,6 +1305,10 @@ const Multiplayer = (() => {
                     pair.players.includes(player - 1) && pair.players.includes(other.id - 1)));
             opponents.sort((a, b) => view.scores[b.id - 1] - view.scores[a.id - 1]);
             const preferred = opponents[0]?.id;
+            const hostileTarget = opponents.find(other =>
+                BotPlayers.mayUseHostileAction(view, other.id))?.id;
+            const mayUseGlobalHostileAction = opponents.every(other =>
+                BotPlayers.mayUseHostileAction(view, other.id));
             let target;
             let use = true;
             if (card.type === 'harvest') {
@@ -1311,13 +1344,16 @@ const Multiplayer = (() => {
                 use = getPrisonerReleaseTargets(player).length > 0;
             } else if (card.type === 'harass') {
                 target = view.board.flat(2).find(piece =>
-                    opponents.some(other => other.id === piece.player) && piece.type !== 'r')?.id;
+                    piece.player === hostileTarget && piece.type !== 'r')?.id;
                 use = Boolean(target);
             } else if (card.type === 'force-march') {
                 target = BotPlayers.forceMarchTarget(view,
                     getForceMarchTargets(player).map(entry => entry.piece.id));
                 use = Boolean(target);
-            } else if (['burglar', 'immobilize', 'expose-ambition', 'steal-mission-plans'].includes(card.type)) {
+            } else if (['burglar', 'immobilize'].includes(card.type)) {
+                target = hostileTarget;
+                use = Boolean(target);
+            } else if (['expose-ambition', 'steal-mission-plans'].includes(card.type)) {
                 target = preferred;
                 use = Boolean(target);
             } else if (card.type === 'steal') {
@@ -1325,7 +1361,8 @@ const Multiplayer = (() => {
                 target = RESOURCE_TYPES.reduce((best, resource) =>
                     (stock[resource.key] || 0) < (stock[best] || 0) ? resource.key : best,
                 RESOURCE_TYPES[0].key);
-                use = Boolean(getResourceHolderForPlayer(player)) &&
+                use = Boolean(hostileTarget && mayUseGlobalHostileAction &&
+                    getResourceHolderForPlayer(player)) &&
                     !view.diplomacy.some(pair => pair.status === 'allied' &&
                         pair.players.includes(player - 1));
             } else if (card.type === 'sabotage') {
@@ -1337,7 +1374,8 @@ const Multiplayer = (() => {
                     view.biomes[r][c] !== 'mountain' && !square.length
                         ? [[r, c]] : [])).find(([r, c]) => {
                     const province = view.provinceCells[r * view.boardSize + c];
-                    return opponents.some(other => other.id === view.provinceOwners[province]);
+                    return opponents.some(other => other.id === view.provinceOwners[province] &&
+                        BotPlayers.mayUseHostileAction(view, other.id));
                 });
                 target = choice && `${choice[0]}:${choice[1]}`;
                 use = Boolean(target);
@@ -1396,7 +1434,8 @@ const Multiplayer = (() => {
             pair.players.some(index => m.roster[index] && !m.roster[index].connected));
         declined.forEach(pair => { pair.requestedBy = null; });
         const declinedTrades = getPendingResourceTrades().filter(trade =>
-            [trade.from, trade.to].some(index => m.roster[index] && !m.roster[index].connected));
+            (trade.to === -1 ? [trade.from] : [trade.from, trade.to])
+                .some(index => m.roster[index] && !m.roster[index].connected));
         gameState.resourceTrades = getPendingResourceTrades().filter(trade => !declinedTrades.includes(trade));
         if (declined.length || declinedTrades.length) {
             const text = 'Pending alliance and exchange requests involving skipped disconnected players were declined.';
@@ -1567,14 +1606,17 @@ const Multiplayer = (() => {
                 startingProvinceExtras: gameState.startingProvinceExtras,
                 startingConfirmed: gameState.startingConfirmed,
                 diplomacy: gameState.diplomacy,
-                resourceTrades: getPendingResourceTrades().map(trade =>
-                    trade.from === index || trade.to === index ? trade :
+                resourceTrades: getPendingResourceTrades()
+                    .filter(trade => trade.to !== -1 || trade.from === index || trade.recipients.includes(index))
+                    .map(trade =>
+                    trade.from === index || trade.to === index || trade.to === -1 ? trade :
                         { id: trade.id, from: trade.from, to: trade.to }),
                 sieges: gameState.sieges,
                 retreating: (gameState.retreating || Array.from({ length: PLAYERS.length }, () => [])).map(entries => entries.map(entry => ({
                     ...entry, contents: entry.contents.map(stripResourceStore)
                 }))),
                 deadPieces: gameState.deadPieces.map(units => units.map(stripResourceStore)),
+                executionCounts: gameState.executionCounts,
                 nextUnitSequence: gameState.nextUnitSequence,
                 progressionMode: gameState.progressionMode,
                 boardSize: gameState.boardSize,
@@ -1890,6 +1932,7 @@ const Multiplayer = (() => {
         if (isNewGame) {
             hideAllModals();
             btnGameOverRestart.classList.add('hidden');
+            gameState.playerHighlight = null;
         }
         gameState.multiplayer = true;
         if (isNewGame && typeof PrivateChat !== 'undefined') PrivateChat.reset();
@@ -1916,6 +1959,7 @@ const Multiplayer = (() => {
                 ...entry, contents: entry.contents.map(stripResourceStore)
             }))),
             deadPieces: (game.deadPieces || Array.from({ length: PLAYERS.length }, () => [])).map(units => units.map(stripResourceStore)),
+            executionCounts: game.executionCounts || Array(PLAYERS.length).fill(0),
             nextUnitSequence: game.nextUnitSequence,
             progressionMode: game.progressionMode,
             boardSize: game.boardSize,
@@ -2433,8 +2477,8 @@ const Multiplayer = (() => {
                 .filter((player, i) => !gameState.eliminated[i] && !gameState.committed[i])
                 .map(player => player.name);
             const pending = getPendingAllianceRequests().length;
-            const trades = getPendingResourceTrades().length;
-            return `Plan locked. Waiting for: ${waiting.join(', ') || 'no more plans'}.${pending ? ` ${pending} alliance request(s) must be answered on the player cards before resolution.` : ''}${trades ? ` ${trades} exchange request(s) must be answered on the player cards before resolution.` : ''}${PlanningTimer.expired() ? '' : ' You can unlock to change it.'}`;
+            const trades = getPendingResourceTrades().filter(trade => trade.to !== -1).length;
+            return `Plan locked. Waiting for: ${waiting.join(', ') || 'no more plans'}.${pending ? ` ${pending} alliance request(s) must be answered in the panel below the round clock before resolution.` : ''}${trades ? ` ${trades} exchange request(s) must be answered in the panel below the round clock before resolution.` : ''}${PlanningTimer.expired() ? '' : ' You can unlock to change it.'}`;
         }
         return 'Plan moves for your pieces, then Commit Plans.';
     }
@@ -2593,6 +2637,7 @@ const Multiplayer = (() => {
         });
     });
     $('mp-resource-mode').addEventListener('change', () => invalidateLobbyMapPreview());
+    $('mp-rivers').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-resource-balance').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-resource-capitals').addEventListener('change', () => invalidateLobbyMapPreview());
     $('btn-menu').addEventListener('click', leaveToMenu);

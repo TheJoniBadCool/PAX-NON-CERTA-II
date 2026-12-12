@@ -1,8 +1,8 @@
 const MERCENARY_COMPANIES = [
-    { id: 'A', type: 'p', firstRound: 3 },
-    { id: 'B', type: 'n', firstRound: 6 },
-    { id: 'C', type: 'p', firstRound: 9 },
-    { id: 'D', type: 'n', firstRound: 12 }
+    { id: 'A', type: 'p', pawnWeapon: 'sword', unitName: 'Sword Pawn', firstRound: 3 },
+    { id: 'B', type: 'p', pawnWeapon: 'spear', unitName: 'Spear Pawn', firstRound: 6 },
+    { id: 'C', type: 'p', pawnWeapon: 'bow-and-arrow', unitName: 'Archer Pawn', firstRound: 9 },
+    { id: 'D', type: 'n', unitName: 'Horse', firstRound: 12 }
 ];
 
 function getNextMercenaryPurchaseRound(company) {
@@ -12,7 +12,7 @@ function getNextMercenaryPurchaseRound(company) {
 }
 
 function getMercenaryCost(company, extraGold = 0) {
-    return { gold: 6 + extraGold, metal: 1, food: 2, ...(company.type === 'n' ? { horse: 2 } : {}) };
+    return { gold: 6 + extraGold };
 }
 
 function getMercenaryTargets(player) {
@@ -74,7 +74,7 @@ function finishMercenaryAuction(now) {
     gameState.committed[player - 1] = false;
     if (gameState.planningDeadline != null) gameState.planningDeadline += now - auction.startedAt;
     gameState.mercenaryAuction = null;
-    logAction(`P${player} hired Mercenary Company ${company.id} for ${6 + auction.extraGold} Gold, 1 Metal, 2 Food${company.type === 'n' ? ', 2 Horse' : ''}. Contract expires at the start of turn ${gameState.round + 12}.`);
+    logAction(`P${player} hired Mercenary Company ${company.id} for ${6 + auction.extraGold} Gold. Contract expires at the start of turn ${gameState.round + 12}.`);
 }
 
 function advanceMercenaryAuction(now = Date.now()) {
@@ -108,7 +108,7 @@ function applyMercenaryAuctionAction(player, id, action, now = Date.now(), bidGo
             return 'Your auction invitation has already been answered.';
         }
         if (action === 'accept' && !canEmployMercenary(player, company)) {
-            return 'You need the base resources and a non-besieged merge target to join.';
+            return 'You need the base Gold and a non-besieged merge target to join.';
         }
         auction.responses[player - 1] = action === 'accept' ? 'accepted' : 'declined';
         return null;
@@ -122,7 +122,7 @@ function applyMercenaryAuctionAction(player, id, action, now = Date.now(), bidGo
     }
     if (action !== 'bid' || auction.leader === player) return 'You are already winning or that bid is invalid.';
     if (bidGold !== auction.nextBid) return 'The bid price changed. Review the current extra Gold and bid again.';
-    if (!canEmployMercenary(player, company, auction.nextBid)) return 'You cannot afford the full cost of this bid.';
+    if (!canEmployMercenary(player, company, auction.nextBid)) return 'You cannot afford the Gold cost of this bid.';
     auction.leader = player;
     auction.extraGold = auction.nextBid++;
     auction.deadline += 3000;
@@ -133,6 +133,7 @@ function createMercenaryUnit(contract) {
     const company = MERCENARY_COMPANIES.find(entry => entry.id === contract.companyId);
     return {
         ...createUnit(contract.player, company.type, contract.unitId, `Mercenary Company ${company.id}`),
+        ...(company.pawnWeapon ? { pawnWeapon: company.pawnWeapon } : {}),
         mercenaryCompany: company.id, mercenaryExpiresRound: contract.expiresRound
     };
 }

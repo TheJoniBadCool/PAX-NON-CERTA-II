@@ -18,8 +18,9 @@ function pathUnitSignature(units) {
     return units.map(unit => `${unit.id}:${unit.type}:${unit.prisonerOf === 0 ? 'rebel' : unit.prisonerOf || 0}`).sort().join('|');
 }
 
-function pathNeedsRest(units, round) {
-    return round % 2 === 0 && units.some(unit => unit.type === 'p' || isPrisoner(unit));
+function pathNeedsRest(units, round, square = null) {
+    return round % 2 === 0 && (!square || getBiome(...square) !== 'river') &&
+        units.some(unit => unit.type === 'p' || isPrisoner(unit));
 }
 
 function getPathTargets(path, square, player, round) {
@@ -35,6 +36,7 @@ function getPathTargets(path, square, player, round) {
 function getPathActionKind(path, from, to, player, round, units) {
     if (!getAdjacentMoves(...from).some(square => samePathSquare(square, to)) ||
         !isPassableSquare(...to) || !isTowerGateMove(from, to)) return null;
+    if (path.steps && (isRiverEmbarkation(from, to) || isRiverDisembarkation(from, to))) return null;
     const targets = getPathTargets(path, to, player, round);
     if (targets.some(target => !canUnitsTarget(units, target, player))) return null;
     const enemy = targets.find(target => !arePlayersFriendly(target.player, player));
@@ -50,8 +52,10 @@ function getPathActionKind(path, from, to, player, round, units) {
 }
 
 function getPathScheduleRound(path, units, kind = 'move') {
-    let round = path.steps[path.steps.length - 1].round + 1;
-    if (kind !== 'siege' && pathNeedsRest(units, round)) round++;
+    const last = path.steps[path.steps.length - 1];
+    const crossesRiverbank = (getBiome(...last.from) === 'river') !== (getBiome(...last.to) === 'river');
+    let round = last.round + (crossesRiverbank ? 2 : 1);
+    if (kind !== 'siege' && pathNeedsRest(units, round, last.to)) round++;
     return round;
 }
 
@@ -62,6 +66,12 @@ function getPathInvalidIndex(path, player) {
     for (let index = 0; index < path.steps.length; index++) {
         const step = path.steps[index];
         if (step.round < gameState.round) return index;
+        if (index) {
+            const previous = path.steps[index - 1];
+            const crossesRiverbank = (getBiome(...previous.from) === 'river') !==
+                (getBiome(...previous.to) === 'river');
+            if (crossesRiverbank && step.round <= previous.round + 1) return index;
+        }
         if (step.round <= (gameState.immobilizedUntilRound[player - 1] || 0) &&
             step.kind !== 'leave') return index;
         if (step.kind === 'leave') {
@@ -69,7 +79,7 @@ function getPathInvalidIndex(path, player) {
             if (index || !siege || siege.id !== step.siegeId) return index;
             continue;
         }
-        if (pathNeedsRest(units, step.round) && step.kind !== 'siege' &&
+        if (pathNeedsRest(units, step.round, step.from) && step.kind !== 'siege' &&
             !(index === 0 && step.forceMarch)) return index;
         if (!index && getSiegeAtSquare(step.from)) return index;
         if (!index && !step.isUnmerge && getSiegeForAttacker(path.pieceId)) return index;
@@ -183,6 +193,9 @@ function cancelPieceMovementPaths(piece, player) {
 }
 
 function beginMovementPath(order) {
+    if (isRiverEmbarkation(order.from, order.to) || isRiverDisembarkation(order.from, order.to)) {
+        return false;
+    }
     const player = gameState.turnIndex + 1;
     const units = order.contents;
     const kind = order.siegeCancel ? 'leave' :
@@ -230,6 +243,7 @@ function appendMovementPathStep(to) {
     const player = gameState.turnIndex + 1;
     const units = getPathUnits(path, player);
     const last = path.steps[path.steps.length - 1];
+    if (isRiverEmbarkation(last.to, to) || isRiverDisembarkation(last.to, to)) return false;
     let round = getPathScheduleRound(path, units);
     const kind = getPathActionKind(path, last.to, to, player, round, units);
     if (!kind) return false;
@@ -299,6 +313,8 @@ function sanitizeMovementPaths(player, paths, plan = gameState.plans[player - 1]
                 entry.round <= previous.round || !samePathSquare(previous.to, entry.from))) return null;
             if (entry.kind === 'leave' ? steps.length || !samePathSquare(entry.from, entry.to) :
                 !getAdjacentMoves(...entry.from).some(to => samePathSquare(to, entry.to))) return null;
+            if (isRiverEmbarkation(entry.from, entry.to) ||
+                isRiverDisembarkation(entry.from, entry.to)) return null;
             const step = {
                 from: [...entry.from], to: [...entry.to], kind: entry.kind, round: entry.round
             };

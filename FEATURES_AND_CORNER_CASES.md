@@ -116,6 +116,9 @@ chess rules.
   does not conflict with a higher-priority mission; rebel units do not count.
   Homewrecker bots prioritize castles held by their named opponent over
   opportunistic castle targets.
+  Monopolist bots prioritize contested provinces containing their assigned
+  resource types, including sites without a castle.
+  Death and Defeat objectives direct attacks toward the named unit or opponent.
   Bots evaluate visible combat using the battle rules, conservatively estimating hidden units and hill
   defence, and avoid treating an uninspectable castle garrison as empty. Their
   own besiegers are considered together when evaluating a siege assault.
@@ -332,8 +335,9 @@ chess rules.
   mountains, 20% hills, 20% forest, and the remaining plains, rounded to whole
   squares. Patches aim to stay within six mountain or ten hill/forest squares,
   measured with eight-direction adjacency; crowded custom setups can exceed
-  those limits. Hills tend to form near mountains. Castles start on plains; starting pieces and castle
-  gates are never mountains. Non-mountain, non-castle squares stay connected
+  those limits. Hills tend to form near mountains. Castles and their gate cells start on plains;
+  enabled rivers may cross gate cells. Starting pieces are never on mountains. Manually edited
+  maps retain their terrain. Non-mountain, non-castle squares stay connected
   using eight-direction movement. Crowded custom setups can reduce the ratios.
 - Mountains cannot be entered by whole stacks, unmerged units, or retreating
   units. The host rejects multiplayer plans targeting mountains.
@@ -882,7 +886,11 @@ chess rules.
   100%, keeping each fighting side at least 1% and at most 99% except for the
   guaranteed zero-count-opponent case.
   Prisoner-only sides have 0%, and an unopposed fighting side has 100%.
-  Casualty calculations remain independent and unchanged.
+  Casualty strength calculations remain independent of winner odds. At displayed
+  win odds of 90.0% or higher, winning Kings, Queens, and Bishops instead take
+  only 10% of their final casualty chance, after Routed penalties and the 100%
+  cap. This applies to normal, allied, and Sally Out battles, including siege
+  assaults; defeated captures and passive siege attrition remain unchanged.
 - If any candidate contains a Pawn, Tower, or Horse, the battle uses the
   standard league:
   - Base stack size counts only Pawns, Towers, and Horses.

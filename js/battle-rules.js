@@ -203,6 +203,13 @@ function getBattleWinProbabilities(bonuses) {
     return odds.map(probability => Math.max(0.01, Math.min(0.99, probability - shift)));
 }
 
+function snapshotBattleCandidateData(data) {
+    return data.map(entry => ({
+        ...entry,
+        contents: entry.contents.map(unit => ({ ...unit }))
+    }));
+}
+
 let nextBattleCardWindowId = 1;
 
 function getBattleCandidatePlayers(candidate) {
@@ -257,7 +264,12 @@ function closeBattleLuckyCardWindow(id) {
     renderBattleLuckyCards(null, null, []);
 }
 
-function casualtyChance(unit, battleProbability, isLoser, siege, contents = [unit]) {
+function hasEliteWinnerProtection(unit, winProbability) {
+    return ['k', 'q', 'b'].includes(getUnitType(unit)) &&
+        Number((winProbability * 100).toFixed(1)) >= ELITE_WINNER_PROTECTION_THRESHOLD;
+}
+
+function casualtyChance(unit, battleProbability, isLoser, siege, contents = [unit], winProbability = 0) {
     if (isPrisoner(unit)) return 0;
     contents = contents.filter(other => !isPrisoner(other));
     const type = getUnitType(unit);
@@ -269,12 +281,14 @@ function casualtyChance(unit, battleProbability, isLoser, siege, contents = [uni
     const pursuitFactor = isLoser ? 1.10 : 1;
     const winnerProtectionFactor = isLoser ? 1 : WINNER_CASUALTY_FACTOR;
     const siegeFactor = siege && !['r'].includes(getUnitType(unit)) ? 2 : 1;
-    return Math.min(1, base * (1 - battleProbability) * experienceFactor *
+    const chance = Math.min(1, base * (1 - battleProbability) * experienceFactor *
         pursuitFactor * winnerProtectionFactor * siegeFactor +
         getRoutedStacks(unit) * ROUTED_CASUALTY_PENALTY);
+    const protectedWinner = !isLoser && hasEliteWinnerProtection(unit, winProbability);
+    return chance * (protectedWinner ? ELITE_WINNER_CASUALTY_FACTOR : 1);
 }
 
-function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege, battleRolls) {
+function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege, battleRolls, winProbability = 0) {
     const contents = getPieceContents(candidate);
     const survivors = [];
     const casualties = [];
@@ -300,7 +314,7 @@ function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege
             battleRolls.push(`${getUnitName(unit)}: captured (siege)`);
             return;
         }
-        const chance = casualtyChance(unit, battleProbability, isLoser, siege, contents);
+        const chance = casualtyChance(unit, battleProbability, isLoser, siege, contents, winProbability);
         const roll = Math.random();
         if (roll < chance) {
             if (isMercenary(unit)) {

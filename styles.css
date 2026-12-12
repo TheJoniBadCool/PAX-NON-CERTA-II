@@ -1243,6 +1243,12 @@
         .territory-board .held-count {
             font-size: calc(var(--unit-font) * .19);
         }
+        .territory-board .siege-timer {
+            left: calc(var(--site-x) - var(--unit-width) * .48);
+            right: auto;
+            top: auto;
+            bottom: calc(100% - var(--site-y) - var(--unit-height) * .48);
+        }
         .territory-board .province-resource {
             left: calc(var(--site-x) - var(--unit-width) * .48);
             right: auto;
@@ -1913,7 +1919,8 @@
         .siege-timer {
             position: absolute;
             top: 1px;
-            right: 1px;
+            right: auto;
+            left: 1px;
             z-index: 4;
             min-width: 1.15rem;
             padding: 0.08rem 0.18rem;

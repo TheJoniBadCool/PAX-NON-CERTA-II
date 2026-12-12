@@ -94,6 +94,7 @@ function fightAlliedSides(sides, square) {
             renderBattleLuckyCards(null, null, []);
             btnStartBattle.classList.add('hidden');
             data = getBattleCandidateData(group);
+            const battleDisplayData = snapshotBattleCandidateData(data);
             const roll = captureOnly ? 0 : Math.random();
             const winner = data[0].probability > roll ? 0 : 1;
             const results = new Map();
@@ -102,13 +103,15 @@ function fightAlliedSides(sides, square) {
                 captureOnly && index === winner ? {
                     survivors: entry.contents, casualties: [], captured: []
                 } : resolveCandidateCasualties(entry.candidate, entry.casualtyProbability, index !== winner,
-                    data.some(other => other.contents.some(unit => getUnitType(unit) === 'r')), rolls)));
+                    data.some(other => other.contents.some(unit => getUnitType(unit) === 'r')), rolls,
+                    entry.probability)));
             const sallyDefenderIds = new Set(sides[1 - winner].filter(army => army.isSallyDefender)
                 .flatMap(army => getPieceContents(army).map(unit => unit.id)));
             eliminateDefeatedRebels(results.get(group.candidates[1 - winner].pieceId),
                 unit => !sallyDefenderIds.has(unit.id), rolls);
             renderBattleCandidates(group, results, new Set(
-                results.get(group.candidates[1 - winner].pieceId).survivors.map(unit => unit.id)));
+                results.get(group.candidates[1 - winner].pieceId).survivors.map(unit => unit.id)),
+                battleDisplayData);
             renderBattleRolls(rolls);
             clashResult.innerText = `${sides[winner].map(army => getPlayerInfo(army.player).name).join(' & ')} win`;
             clashResult.style.color = getPlayerInfo(group.candidates[winner].player).color;

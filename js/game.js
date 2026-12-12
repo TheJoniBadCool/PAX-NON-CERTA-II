@@ -2469,6 +2469,7 @@
                     battleResolutionTimeout = setTimeout(() => {
                         battleResolutionTimeout = null;
                         activeCandidateData = getBattleCandidateData(group);
+                        const battleDisplayData = snapshotBattleCandidateData(activeCandidateData);
                         const roll = captureOnly ? 0 : Math.random();
                         let accumulatedProbability = 0;
                         let survivorIdx = activeCandidateData.length - 1;
@@ -2504,7 +2505,8 @@
                             winnerData ? winnerData.casualtyProbability : 0,
                             false,
                             towerDefender && !getPieceContents(survivor).some(unit => getUnitType(unit) === 'r'),
-                            battleRolls
+                            battleRolls,
+                            winnerData ? winnerData.probability : 0
                         );
                         candidateResults.set(survivor.pieceId, winnerResult);
                         const retreatEntries = [];
@@ -2628,7 +2630,7 @@
                         const retreatedUnitIds = new Set(
                             retreatEntries.flatMap(entry => entry.contents.map(unit => unit.id))
                         );
-                        renderBattleCandidates(group, candidateResults, retreatedUnitIds);
+                        renderBattleCandidates(group, candidateResults, retreatedUnitIds, battleDisplayData);
 
                         const survivorPlayer = getPlayerInfo(survivor.player);
                         const retreatCount = retreatEntries.reduce((n, entry) => n + entry.contents.length, 0) +
@@ -2710,6 +2712,7 @@
                     battleResolutionTimeout = setTimeout(() => {
                         battleResolutionTimeout = null;
                         activeCandidateData = getBattleCandidateData(group);
+                        const battleDisplayData = snapshotBattleCandidateData(activeCandidateData);
                         const roll = captureOnly ? 0 : Math.random();
                         let accumulatedProbability = 0;
                         let survivorIdx = activeCandidateData.length - 1;
@@ -2738,7 +2741,8 @@
                             winnerData ? winnerData.casualtyProbability : 0,
                             false,
                             false,
-                            battleRolls
+                            battleRolls,
+                            winnerData ? winnerData.probability : 0
                         ));
 
                         group.candidates.forEach((candidate, index) => {
@@ -2817,7 +2821,7 @@
                             beginCaptureChoices(survivor.player, capturedUnits, captureDestination);
                         }
                         renderCaptureChoices();
-                        renderBattleCandidates(group, candidateResults);
+                        renderBattleCandidates(group, candidateResults, new Set(), battleDisplayData);
                         const casualtyCount = [...candidateResults.values()]
                             .reduce((count, result) => count + result.casualties.length, 0);
                         const winnerPlayer = getPlayerInfo(survivor.player);
