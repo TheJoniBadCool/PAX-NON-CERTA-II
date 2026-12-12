@@ -1471,10 +1471,11 @@ async function run() {
     rows[1].children[2].handlers.click();
 
     let botPlans = 0;
+    state.botObjectives = [];
     ctx.getBotObservation = player => ({
         player, board: state.board.map(row => row.map(square => ctx.getSquarePieces(square)
             .map(piece => ({ ...piece, contents: ctx.getPieceContents(piece) })))),
-        objectives: [], missions: null, luckyCards: [], retreating: [],
+        objectives: state.botObjectives, missions: null, luckyCards: [], retreating: [],
         provinceFood: state.provinceFood, provinceFoodOwners: state.provinceFoodOwners,
         provinceResources: state.provinceResources, provinceOwners: Array(16).fill(null),
         resources: state.resources, activePlayers: state.activePlayers, eliminated: state.eliminated,
@@ -1573,6 +1574,7 @@ async function run() {
     ctx.BotPlayers.tradeProposal = realBots.tradeProposal;
     ctx.BotPlayers.purchaseAllowed = realBots.purchaseAllowed;
     ctx.BotPlayers.purchasePriority = realBots.purchasePriority;
+    ctx.BotPlayers.mayUseHostileAction = realBots.mayUseHostileAction;
     ctx.BotPlayers.useBattleCard = realBots.useBattleCard;
     ctx.BotPlayers.forceMarchTarget = realBots.forceMarchTarget;
     ctx.BotPlayers.sabotageTarget = realBots.sabotageTarget;
@@ -1888,6 +1890,18 @@ async function run() {
         'Bots use Blacksmith Gift on a threatened royal when that has higher defensive value');
     assert(cardUses.find(entry => entry.type === 'builders-tax-cut')?.target === 'castle:upgrade-tower',
         'Bots use Builders Tax Cut on an eligible Castle');
+    const hostileCardTypes = ['burglar', 'harass', 'immobilize', 'sabotage'];
+    state.luckyCards[1] = hostileCardTypes.map((type, index) => ({
+        id: `pacifist-${type}-${index}`, type
+    }));
+    state.botObjectives = [{ kind: 'pacifist', attackedPlayer: false }];
+    const pacifistCardUses = cardUses.length;
+    state.round++;
+    multiplayer.beginNextRound();
+    assert(cardUses.length === pacifistCardUses &&
+        state.luckyCards[1].length === hostileCardTypes.length,
+    'Pacifists retain hostile special-action cards instead of using them against opponents');
+    state.botObjectives = [];
     ctx.useLuckyCard = originalUseLuckyCard;
     ctx.getLuckyUpgradeTargets = originalLuckyUpgrades;
     ctx.getBotObservation = originalObservation;

@@ -10,6 +10,7 @@ for (const name of ['constants', 'models', 'map-geometry', 'board-utils', 'battl
 vm.runInContext(`
     const gameState = {
         boardSize: 12, round: 1, phase: 'PLANNING', multiplayer: true, turnIndex: 0,
+        resourceProductionInterval: 4,
         fogSight: 'small',
         board: Array.from({ length: 12 }, () => Array(12).fill(null)),
         biomes: Array.from({ length: 12 }, () => Array(12).fill('plains')),
@@ -61,6 +62,8 @@ vm.runInContext(`
 
 const observe = vm.runInContext('getBotObservation', context);
 const observation = observe(1);
+assert.equal(observation.resourceProductionInterval, 4,
+    'The public resource-production schedule is available to the bot');
 assert.equal(observation.board[1][2][0].id, 'visible');
 assert.equal(observation.visibility[2][2],
     vm.runInContext('getTerritoryDistance([1, 1], [2, 2]) <= 1', context));
@@ -109,11 +112,48 @@ const interactions = view => ({
     priority: bots.purchasePriority(view, 'horse', 'castle:my-unit'),
     bid: bots.mercenaryBidLimit(view, { type: 'n' }),
     forceMarch: bots.forceMarchTarget(view, ['own']),
+    hostileAction: bots.mayUseHostileAction(view, 2),
     sabotage: bots.sabotageTarget(view)
 });
+const bountyCapture = view => {
+    view.round = 1;
+    view.objectives = [{ kind: 'bounty', points: 2, completed: false }];
+    view.missions = { expiresRound: 9, missions: [{ kind: 'kill-unit', status: 'active',
+        targetPlayer: 2, targetUnit: { id: 'captured' }, points: 3 }] };
+    return bots.captureFate(view, { id: 'captured', player: 2, type: 'q' });
+};
+const bountyAlliance = view => {
+    view.objectives = [{ kind: 'bounty', points: 6, completed: false }];
+    view.missions = { missions: [] };
+    view.board[1][1][0].contents.push({ id: 'captive', type: 'q', player: 1,
+        prisonerOf: 1, originalPlayer: 2, prisonerSinceRound: 1 });
+    return bots.wantsAlliance(view, 2);
+};
+vm.runInContext(`
+    const originalSieges = gameState.sieges;
+    gameState.round = 11;
+    gameState.sieges = [];
+    gameState.missionBatches[0] = { expiresRound: 12, missions: [
+        { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'my-unit' },
+            square: [1, 0], required: 1, streak: 0, points: 2 },
+        { kind: 'stay-still', status: 'active', targetUnit: { id: 'my-unit' },
+            lastSquare: [1, 1], required: 6, streak: 4, points: 2 }
+    ] };
+`, context);
+assert(!plan(observe(1)).some(order => order.pieceId === 'own'),
+    'An observable, attainable stay-still mission holds the unit');
 const originalView = JSON.stringify(observe(1));
 const originalPlan = JSON.stringify(plan(observe(1)));
 const originalInteractions = JSON.stringify(interactions(observe(1)));
+const originalBountyCapture = bountyCapture(observe(1));
+const originalBountyAlliance = bountyAlliance(observe(1));
+assert.equal(originalBountyCapture, 'execute', 'The expiring kill outweighs the Bounty');
+assert.equal(originalBountyAlliance, false, 'The Bounty royal prevents a damaging alliance');
+vm.runInContext('gameState.missionBatches[0].missions[1].streak = 0', context);
+const originalInfeasiblePlan = JSON.stringify(plan(observe(1)));
+assert(plan(observe(1)).some(order => order.pieceId === 'own'),
+    'An infeasible stay-still mission permits a competing move');
+vm.runInContext('gameState.missionBatches[0].missions[1].streak = 4', context);
 vm.runInContext(`
     gameState.board[10][10] = { id: 'different-secret', player: 2, type: 'n',
         contents: [{ id: 'different-hidden-unit', player: 2, type: 'n' }] };
@@ -129,6 +169,14 @@ assert.equal(JSON.stringify(observe(1)), originalView, 'Hidden state changes do 
 assert.equal(JSON.stringify(plan(observe(1))), originalPlan, 'Hidden state changes do not alter the bot plan');
 assert.equal(JSON.stringify(interactions(observe(1))), originalInteractions,
     'Hidden state changes do not alter structured bot interaction decisions');
+assert.equal(bountyCapture(observe(1)), originalBountyCapture,
+    'Hidden state changes do not alter the Bounty and mission conflict decision');
+assert.equal(bountyAlliance(observe(1)), originalBountyAlliance,
+    'Hidden state changes do not alter the Bounty alliance decision');
+vm.runInContext('gameState.missionBatches[0].missions[1].streak = 0', context);
+assert.equal(JSON.stringify(plan(observe(1))), originalInfeasiblePlan,
+    'Hidden state changes do not alter the infeasible stay-still decision');
+vm.runInContext('gameState.sieges = originalSieges', context);
 
 vm.runInContext("gameState.board[1][1].contents.push({ id: 'bishop', player: 1, type: 'b' })", context);
 assert.equal(observe(1).board[1][2][0].contents[0].id, 'visible-unit',
@@ -169,4 +217,162 @@ assert.equal(JSON.stringify(observe(1)), unreinforced,
     'A concealed additional besieger does not change the defender observation');
 assert.equal(JSON.stringify(plan(observe(1))), initialDefence,
     'The sally decision does not reveal or underestimate a concealed besieger');
+vm.runInContext(`
+    gameState.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    gameState.round = 11;
+    gameState.sieges = [];
+    gameState.board[3][3] = { id: 'garrison-traveller', player: 1, type: 'n',
+        contents: [{ id: 'garrison-horse', player: 1, type: 'n' }] };
+    gameState.board[3][6] = { id: 'garrison-castle', player: 1, type: 'r', contents: [
+        { id: 'garrison-tower', player: 1, type: 'r', castleId: 'castle', gate: [0, -1] }
+    ] };
+    gameState.missionBatches[0] = { expiresRound: 12, missions: [
+        { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'garrison-horse' },
+            square: [3, 2], required: 1, streak: 0, points: 2 },
+        { kind: 'hold-unit-group-castle', status: 'active', castleId: 'castle',
+            targetTypes: ['n'], required: 4, streak: 3, points: 6 }
+    ] };
+    gameState.board[10][10] = { id: 'hidden-again', player: 2, type: 'p',
+        contents: [{ id: 'hidden-again-unit', player: 2, type: 'p' }] };
+    gameState.showResourcesToOthers = false;
+`, context);
+const garrisonPlan = JSON.stringify(plan(observe(1)));
+assert(plan(observe(1)).some(order => order.pieceId === 'garrison-traveller' && order.to[1] < 3),
+    'The bot selects the feasible competing hold');
+vm.runInContext(`
+    gameState.board[10][10].contents.push({ id: 'hidden-extra', player: 2, type: 'q' });
+    gameState.resources[1].gold++;
+    gameState.objectives[1] = [{ kind: 'hidden-garrison-objective' }];
+    gameState.missionBatches[1] = { missions: [{ kind: 'hidden-garrison-mission' }] };
+    gameState.plans[1] = [{ pieceId: 'hidden-garrison-plan' }];
+`, context);
+assert.equal(JSON.stringify(plan(observe(1))), garrisonPlan,
+    'Hidden opposing units, resources, objectives, missions, and plans do not affect garrison choices');
+
+vm.runInContext(`
+    const holdResources = gameState.provinceResources;
+    const holdObjectives = gameState.objectives[0];
+    gameState.provinceResources = Array(16).fill(null);
+    gameState.objectives[0] = [];
+    gameState.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    gameState.board[3][3] = { id: 'hold-traveller', player: 1, type: 'n',
+        contents: [{ id: 'hold-horse', player: 1, type: 'n' }] };
+    gameState.board[10][10] = { id: 'hidden-hold-enemy', player: 2, type: 'n',
+        contents: [{ id: 'hidden-hold-unit', player: 2, type: 'n' }] };
+    gameState.missionBatches[0] = { expiresRound: 12, missions: [
+        { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'hold-horse' },
+            square: [3, 5], required: 4, streak: 3, points: 2 }
+    ] };
+`, context);
+const holdPlan = JSON.stringify(plan(observe(1)));
+assert(!plan(observe(1)).some(order => order.pieceId === 'hold-traveller'),
+    'The bot does not pursue the infeasible last hold');
+vm.runInContext(`
+    gameState.board[10][10].contents.push({ id: 'hidden-hold-extra', player: 2, type: 'q' });
+    gameState.resources[1].gold++;
+    gameState.missionBatches[1] = { missions: [{ kind: 'hidden-hold-mission' }] };
+    gameState.objectives[1] = [{ kind: 'hidden-hold-objective' }];
+    gameState.plans[1] = [{ pieceId: 'hidden-hold-plan' }];
+`, context);
+assert.equal(JSON.stringify(plan(observe(1))), holdPlan,
+    'Hidden opposing state does not affect an infeasible named-hold decision');
+vm.runInContext(`
+    gameState.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    gameState.round = 10;
+    gameState.resourceProductionInterval = 4;
+    gameState.provinceResources[5] = [{ type: 'wood', row: 4, column: 4, productionChance: 0 }];
+    gameState.board[1][1] = { id: 'legacy-raider', player: 1, type: 'n',
+        contents: [{ id: 'legacy-horse', player: 1, type: 'n' }] };
+    gameState.board[5][3] = { id: 'enemy-castle', player: 2, type: 'r',
+        contents: [{ id: 'enemy-tower', player: 2, type: 'r', gate: [0, 1] }] };
+    gameState.board[10][10] = { id: 'hidden-raid-enemy', player: 2, type: 'n',
+        contents: [{ id: 'hidden-raid-unit', player: 2, type: 'n' }] };
+    gameState.missionBatches[0] = { expiresRound: 12, missions: [
+        { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'legacy-horse' },
+            square: [1, 2], required: 1, streak: 0, points: 2 },
+        { kind: 'raid', status: 'active', targetPlayer: 2, province: 5,
+            resourceType: 'wood', square: [4, 4], points: 6 }
+    ] };
+`, context);
+const legacyRaidPlan = JSON.stringify(plan(observe(1)));
+assert(plan(observe(1)).some(order => order.pieceId === 'legacy-raider' &&
+    order.to[0] === 1 && order.to[1] === 2), 'The bot selects the achievable competing mission');
+vm.runInContext(`
+    gameState.board[10][10].contents.push({ id: 'hidden-raid-extra', player: 2, type: 'q' });
+    gameState.resources[1].gold++;
+    gameState.objectives[1] = [{ kind: 'hidden-raid-objective' }];
+    gameState.missionBatches[1] = { missions: [{ kind: 'hidden-raid-mission' }] };
+    gameState.plans[1] = [{ pieceId: 'hidden-raid-plan' }];
+`, context);
+assert.equal(JSON.stringify(plan(observe(1))), legacyRaidPlan,
+    'Hidden opposing state does not affect a legacy raid deadline decision');
+vm.runInContext(`
+    gameState.provinceResources = holdResources;
+    gameState.objectives[0] = holdObjectives;
+`, context);
+
+vm.runInContext(`
+    gameState.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    gameState.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+    gameState.round = 1;
+    gameState.sieges = [];
+    gameState.objectives[0] = [];
+    gameState.board[3][3] = { id: 'waiting-boat', player: 1, type: 'n', contents: [
+        { id: 'waiting-horse', player: 1, type: 'n' },
+        { id: 'waiting-bishop', player: 1, type: 'b' },
+        { id: 'captive', player: 1, type: 'q', prisonerOf: 1, originalPlayer: 2 }
+    ] };
+    gameState.board[6][3] = { id: 'other-army', player: 1, type: 'n', contents: [
+        { id: 'other-horse', player: 1, type: 'n' }
+    ] };
+    gameState.board[3][4] = { id: 'inspected-enemy', player: 2, type: 'n', contents: [
+        { id: 'enemy-horse', player: 2, type: 'n',
+            riverTransit: { phase: 'embarking', destination: [3, 5], readyRound: 2 } }
+    ] };
+    gameState.missionBatches[0] = { expiresRound: 12, missions: [
+        { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'waiting-horse' },
+            square: [3, 2], required: 1, streak: 0, points: 2 },
+        { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'other-horse' },
+            square: [6, 2], required: 1, streak: 0, points: 2 },
+        { kind: 'release-prisoner', status: 'active', targetPlayer: 2,
+            targetUnit: { id: 'captive' }, points: 1 }
+    ] };
+`, context);
+assert.equal(observe(1).board[3][4][0].contents[0].id, 'enemy-horse',
+    'The Bishop inspects the visible enemy');
+assert.equal(observe(1).board[3][4][0].contents[0].riverTransit, undefined,
+    'Inspecting an enemy does not expose a river destination or other transit state');
+const enemyTransitView = JSON.stringify(observe(1));
+const enemyTransitPlan = JSON.stringify(plan(observe(1)));
+vm.runInContext(`
+    gameState.board[3][4].contents[0].riverTransit.destination = [4, 4];
+    gameState.board[3][4].contents[0].riverTransit.readyRound = 9;
+`, context);
+assert.equal(JSON.stringify(observe(1)), enemyTransitView);
+assert.equal(JSON.stringify(plan(observe(1))), enemyTransitPlan,
+    'An enemy boat destination does not affect the bot plan');
+
+for (const phase of ['embarking', 'disembarking', 'arrival']) {
+    context.phase = phase;
+    vm.runInContext(`
+        gameState.board[3][3].contents[0].riverTransit =
+            { phase, boatId: 'waiting-boat', readyRound: 2, destination: [3, 4] };
+    `, context);
+    const waiting = observe(1);
+    assert.equal(waiting.board[3][3][0].contents[0].riverTransit?.phase, phase,
+        `The bot observes its own ${phase} status`);
+    const orders = plan(waiting);
+    assert(!orders.some(order => order.pieceId === 'waiting-boat' && !order.prisonerAction),
+        `The entire ${phase} stack waits rather than moving or splitting`);
+    assert(orders.some(order => order.pieceId === 'waiting-boat' && order.prisonerAction === 'release'),
+        'A waiting stack can still release a prisoner');
+    assert(orders.some(order => order.pieceId === 'other-army'),
+        'A waiting boat does not block unrelated armies');
+    waiting.board[3][3][0].contents[0].riverTransit.phase = 'changed';
+    assert.equal(observe(1).board[3][3][0].contents[0].riverTransit.phase, phase,
+        'The observed transition is detached from authoritative state');
+}
+vm.runInContext('delete gameState.board[3][3].contents[0].riverTransit', context);
+assert(plan(observe(1)).some(order => order.pieceId === 'waiting-boat' && !order.prisonerAction),
+    'The stack can pursue its mission once the transition ends');
 console.log('Bot observation tests passed.');

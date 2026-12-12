@@ -80,7 +80,8 @@ for (const size of [12, 16, 20, 24, 28, 32]) {
             castles[province]++;
             const [dr, dc] = api.getTowerGate(piece);
             assert.equal(api.getProvinceIndex(r + dr, c + dc, size, map), province);
-            assert.notEqual(starting.biomes[r + dr][c + dc], 'mountain');
+            assert.equal(starting.biomes[r + dr][c + dc], 'plains',
+                'Procedurally generated gate cells must be plains');
         }));
         assert.deepEqual(castles, Array(16).fill(1));
         starting.provinceResources.forEach((resource, province) => {

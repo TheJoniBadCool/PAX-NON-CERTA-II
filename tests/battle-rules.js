@@ -41,6 +41,33 @@ close(api.casualtyChance(queen, 0.5, false, false), 0.10 * 0.5 * 0.5);
 close(api.casualtyChance(king, 0.5, false, false), 0.50 * 0.5 * 0.5);
 close(api.casualtyChance(pawn, 0.5, true, false), 0.25 * 0.5 * 1.10);
 
+for (const type of ['k', 'q', 'b']) {
+    const elite = unit(type, `protected-${type}`);
+    const ordinary = api.casualtyChance(elite, 0.5, false, false, [elite], 0.8994);
+    close(api.casualtyChance(elite, 0.5, false, false, [elite], 0.8995), ordinary * 0.1);
+    close(api.casualtyChance(elite, 0.5, false, false, [elite], 0.90), ordinary * 0.1);
+    close(api.casualtyChance(elite, 0.5, false, false, [elite], 0.99), ordinary * 0.1);
+    close(api.casualtyChance(elite, 0.5, true, false, [elite], 0.99),
+        api.casualtyChance(elite, 0.5, true, false, [elite]));
+    const routedElite = { ...elite, routedStacks: 3, routedUntilRound: 30 };
+    close(api.casualtyChance(routedElite, 0, false, true, [routedElite], 0.99),
+        api.casualtyChance(routedElite, 0, false, true, [routedElite]) * 0.1);
+    context.Math.random = () => ordinary / 2;
+    assert.equal(api.resolveCandidateCasualties(candidate([elite]), 0.5, false, false, [], 0.9)
+        .survivors.length, 1, 'An overwhelmingly favored winner uses protected odds');
+    assert.equal(api.resolveCandidateCasualties(candidate([unit(type, `unprotected-${type}`)]),
+        0.5, false, false, [], 0.899).casualties.length, 1,
+        'Winners below the threshold use normal odds');
+    context.Math.random = () => 0;
+    assert.equal(api.resolveCandidateCasualties(candidate([unit(type, `vulnerable-${type}`)]),
+        0.5, false, false, [], 0.99).casualties.length, 1,
+        'Protected winners can still suffer casualties');
+}
+for (const type of ['p', 'n']) {
+    const troop = unit(type, `ordinary-${type}`);
+    close(api.casualtyChance(troop, 0.5, false, false, [troop], 0.99),
+        api.casualtyChance(troop, 0.5, false, false, [troop]));
+}
 context.Math.random = () => 0.5;
 const loneResult = api.resolveCandidateCasualties(candidate([queen]), 0, true, false, []);
 assert.equal(loneResult.captured.length, 1, 'Resolution must capture defeated lone royals using their existing odds');

@@ -40,7 +40,8 @@ assert.equal(JSON.stringify({
     board: state.board, biomes: state.biomes, resourceMode: state.resourceMode,
     resourceBalance: state.resourceBalance,
     resourceCapitals: state.resourceCapitals,
-    provinceResources: state.provinceResources, mapSeed: state.mapSeed
+    provinceResources: state.provinceResources, mapSeed: state.mapSeed,
+    provinceDistribution: state.provinceDistribution, provinceSizeVariety: state.provinceSizeVariety
 }),
     JSON.stringify(seededMapA), 'Starting the game uses the exact preview for its seed');
 
@@ -121,6 +122,8 @@ for (const size of [12, 16]) {
                 'Every player and rebel gate must stay on the board');
             assert.equal(api.getProvinceIndex(r + dr, c + dc, size), api.getProvinceIndex(r, c, size),
                 'Every player and rebel gate must face its own province');
+            assert.equal(state.biomes[r + dr][c + dc], 'plains',
+                'Procedurally generated gate cells must be plains when rivers are disabled');
             const provinceRow = Array.from({ length: 4 }, (_, index) => index)
                 .find(index => r >= Math.floor(index * size / 4) &&
                     r < Math.floor((index + 1) * size / 4));
@@ -181,7 +184,7 @@ for (const size of [12, 16]) {
             if (!api.isTowerPiece(entry)) return;
             assert.equal(api.getBiome(r, c), 'plains');
             const [dr, dc] = api.getTowerGate(entry);
-            assert.notEqual(api.getBiome(r + dr, c + dc), 'mountain');
+            assert.equal(api.getBiome(r + dr, c + dc), 'plains');
         }));
     }
 }
@@ -208,6 +211,16 @@ for (const size of [12, 16]) {
             `Custom castle at ${r},${c} must face the only non-mountain square in its province`);
         assert.equal(api.getInvalidCastleGateMessage(starting.board), '');
         assert.equal(board[r][c].contents[0].gate, undefined, 'Preview must not mutate custom placement');
+        if (r === 0 && c === 0) {
+            for (const biome of ['forest', 'hill']) {
+                map.biomes[r + dr][c + dc] = biome;
+                const custom = api.createStartingBoard(seedPlayers, size, 'custom-gate', board,
+                    'off', '8', 'off', false, map);
+                assert.deepEqual(Array.from(api.getTowerGate(custom.board[r][c])), [dr, dc]);
+                assert.equal(custom.biomes[r + dr][c + dc], biome,
+                    'Manually edited gate terrain must not be overwritten');
+            }
+        }
         map.biomes[r + dr][c + dc] = 'mountain';
         const blocked = api.createStartingBoard(seedPlayers, size, 'custom-gate', board,
             'off', '8', 'off', false, map);
@@ -238,8 +251,10 @@ const restricted = Array.from({ length: 12 }, (_, r) =>
         return r < 2 ? piece(1, `unit-${r}-${c}`) : unit;
     }));
 const restrictedBiomes = api.generateBiomes(restricted);
-assert.equal(restrictedBiomes.flat().filter(biome => biome === 'hill').length, 24,
-    'Crowded custom boards can exceed the patch limit to use all available terrain squares');
+assert.equal(restrictedBiomes.flat().filter(biome => biome === 'hill').length, 12,
+    'Crowded custom boards use available squares without placing terrain on tower gates');
+assert(restrictedBiomes[1].every(biome => biome === 'plains'),
+    'Gate cells remain protected even when terrain targets cannot be met');
 assert.equal(restrictedBiomes.flat().filter(biome => biome === 'mountain').length, 0);
 
 state.reset();

@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const context = vm.createContext({ console });
-for (const name of ['constants', 'models', 'game-state', 'map-geometry', 'board-utils', 'battle-rules',
-    'mission-rules', 'retreat-rules', 'prisoner-rules', 'bot-observation', 'bot-players']) {
+for (const name of ['constants', 'models', 'game-state', 'diplomacy-rules', 'map-geometry', 'board-utils', 'movement-rules', 'battle-rules',
+    'mission-rules', 'objective-rules', 'retreat-rules', 'prisoner-rules', 'bot-observation', 'bot-players']) {
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context);
 }
 vm.runInContext(`
@@ -26,6 +26,7 @@ vm.runInContext(`
             showResourcesToOthers: false, objectives: [[], [], [], []],
             builderProgress: Array.from({ length: 4 }, () => ({ castles: [], resources: [] })),
             missionPoints: [0, 0, 0, 0],
+            executionCounts: [0, 0, 0, 0],
             missionBatches: [{ startRound: 1, expiresRound: 12, missions: [{
                 kind: 'hold-province', status: 'active', targetUnit: { id: 'horse' },
                 province: 5, required: 4, streak: 0, points: 2
@@ -90,6 +91,121 @@ for (const size of [12, 16]) {
         `A bot completes a real raid mission on a ${size}x${size} board`);
     vm.runInContext(`{
         setupBotMission(size);
+        const step = size / 4;
+        gameState.board[step + 1][step + 1] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        gameState.board[step + 2][step] = { id: 'enemy-tower', player: 2, type: 'r',
+            contents: [{ id: 'enemy-castle', player: 2, type: 'r', gate: [0, 1] }] };
+        gameState.round = 11;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [step + 1, step + 2], required: 1, streak: 0, points: 2 },
+            { kind: 'raid-count', status: 'active', targetPlayer: 2, province: 5,
+                square: [step + 1, step + 1], required: 4, turns: 1, points: 3 }
+        ];
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (!order || order.to[0] !== step + 1 || order.to[1] !== step + 2) {
+            throw new Error('Bot did not leave the infeasible last raid for the achievable mission');
+        }
+        gameState.board[order.to[0]][order.to[1]] = gameState.board[order.from[0]][order.from[1]];
+        gameState.board[order.from[0]][order.from[1]] = null;
+        finishMissionRound(11);
+        gameState.round = 12;
+        finishMissionRound(12);
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+        `A bot scores a competing mission instead of an infeasible raid on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        const step = size / 4;
+        gameState.board[step + 1][step + 1] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        gameState.board[step + 2][step] = { id: 'enemy-tower', player: 2, type: 'r',
+            contents: [{ id: 'enemy-castle', player: 2, type: 'r', gate: [0, 1] }] };
+        gameState.provinceResources[5] = [{ type: 'wood', row: step + 1, column: step + 1,
+            productionChance: 0 }];
+        gameState.resourceProductionInterval = 4;
+        gameState.lastResourceProductionRound = 0;
+        gameState.resources[0].wood = 10;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [step + 1, step + 2], required: 1, streak: 0, points: 2 },
+            { kind: 'raid', status: 'active', targetPlayer: 2, province: 5,
+                resourceType: 'wood', square: [step + 1, step + 1], points: 3 }
+        ];
+        for (let round = 1; round <= 4; round++) {
+            gameState.round = round;
+            if (BotPlayers.plan(getBotObservation(1)).some(order => order.pieceId === 'traveller')) {
+                throw new Error('Legacy raider left before the production round');
+            }
+            resolveResourceProduction(round, () => 1);
+            updateMissionProgress(round);
+        }
+        gameState.round = 5;
+        if (!BotPlayers.plan(getBotObservation(1)).some(order => order.pieceId === 'traveller')) {
+            throw new Error('Legacy raider did not resume the competing mission after scoring');
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A legacy raid scores on a production round even when production fails on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        const step = size / 4;
+        gameState.board[step + 2][step] = { id: 'enemy-tower', player: 2, type: 'r',
+            contents: [{ id: 'enemy-castle', player: 2, type: 'r', gate: [0, 1] }] };
+        gameState.provinceResources[5] = [{ type: 'wood', row: step + 1, column: step + 1,
+            productionChance: 0 }];
+        gameState.resourceProductionInterval = 4;
+        gameState.lastResourceProductionRound = 0;
+        gameState.resources[0].wood = 10;
+        gameState.round = 10;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [1, 2], required: 1, streak: 0, points: 2 },
+            { kind: 'raid', status: 'active', targetPlayer: 2, province: 5,
+                resourceType: 'wood', square: [step + 1, step + 1], points: 6 }
+        ];
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (!order || order.to[0] !== 1 || order.to[1] !== 2) {
+            throw new Error('Bot did not choose the achievable mission over the late legacy raid');
+        }
+        gameState.board[1][2] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        for (let round = 10; round <= 12; round++) {
+            gameState.round = round;
+            resolveResourceProduction(round, () => 1);
+            finishMissionRound(round);
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+        `A bot scores a competing mission when a legacy raid misses production on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        const step = size / 4;
+        gameState.board[2][step + 2] = { id: 'enemy-tower', player: 2, type: 'r',
+            contents: [{ id: 'enemy-castle', player: 2, type: 'r', gate: [0, -1] }] };
+        gameState.provinceResources[1] = [{ type: 'wood', row: 1, column: step + 1,
+            productionChance: 0 }];
+        gameState.resourceProductionInterval = 4;
+        gameState.lastResourceProductionRound = 0;
+        gameState.missionBatches[0].missions = [
+            { kind: 'raid', status: 'active', targetPlayer: 2, province: 1,
+                resourceType: 'wood', square: [1, step + 1], points: 3 }
+        ];
+        for (let round = 13 - step; round <= 12; round++) {
+            gameState.round = round;
+            const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+            if (!order) throw new Error('Bot did not pursue the attainable legacy raid');
+            gameState.board[order.to[0]][order.to[1]] = gameState.board[order.from[0]][order.from[1]];
+            gameState.board[order.from[0]][order.from[1]] = null;
+            resolveResourceProduction(round, () => 1);
+            finishMissionRound(round);
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A legacy raider arriving on the last production round scores on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
         gameState.round = 11;
         gameState.missionBatches[0].missions = [
             { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
@@ -109,6 +225,127 @@ for (const size of [12, 16]) {
     }`, context);
     assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
         `A bot earns available points instead of holding an impossible mission on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        gameState.round = 9;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [1, 2], required: 1, streak: 0, points: 2 },
+            { kind: 'stay-still', status: 'active', targetUnit: { id: 'horse' },
+                lastSquare: [1, 1], required: 6, streak: 4, points: 1 }
+        ];
+        for (let round = 9; round <= 10; round++) {
+            gameState.round = round;
+            if (BotPlayers.plan(getBotObservation(1)).some(order => order.pieceId === 'traveller')) {
+                throw new Error('Bot interrupted an attainable stay-still streak');
+            }
+            updateMissionProgress(round);
+        }
+        gameState.round = 11;
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (!order || order.to[0] !== 1 || order.to[1] !== 2) {
+            throw new Error('Bot did not resume the competing mission after staying still');
+        }
+        gameState.board[1][2] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        updateMissionProgress(11);
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A bot scores an attainable stay-still streak and its competing mission on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        gameState.round = 11;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [1, 2], required: 1, streak: 0, points: 2 },
+            { kind: 'stay-still', status: 'active', targetUnit: { id: 'horse' },
+                lastSquare: [1, 3], required: 6, streak: 4, points: 1 }
+        ];
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (!order || order.to[0] !== 1 || order.to[1] !== 2) {
+            throw new Error('Bot retained an infeasible interrupted stay-still streak');
+        }
+        gameState.board[1][2] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        finishMissionRound(11);
+        if (gameState.missionBatches[0].missions[0].streak !== 0) {
+            throw new Error('A displaced stay-still streak did not reset through mission progress');
+        }
+        gameState.round = 12;
+        finishMissionRound(12);
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+        `A bot scores a competing mission when a displaced stay-still streak cannot finish on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        gameState.board[1][3] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [2, 1], required: 1, streak: 0, points: 2 },
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [1, 3], required: 4, streak: 0, points: 6 }
+        ];
+        for (let round = 7; round <= 9; round++) updateMissionProgress(round);
+        gameState.board[1][1] = gameState.board[1][3];
+        gameState.board[1][3] = null;
+        gameState.round = 10;
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (!order || order.to[0] !== 2 || order.to[1] !== 1) {
+            throw new Error('Bot pursued an interrupted hold instead of the achievable mission');
+        }
+        gameState.board[2][1] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        updateMissionProgress(10);
+        if (gameState.missionBatches[0].missions[0].streak !== 0) {
+            throw new Error('Interrupted hold did not reset through mission progress');
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+        `A bot earns the attainable mission when an old streak cannot survive travel on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        gameState.round = 11;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [1, 3], required: 4, streak: 3, points: 2 }
+        ];
+        for (let round = 11; round <= 12; round++) {
+            gameState.round = round;
+            if (BotPlayers.plan(getBotObservation(1)).some(order => order.pieceId === 'traveller')) {
+                throw new Error('Bot pursued a hold that cannot finish before removal');
+            }
+            finishMissionRound(round);
+        }
+        if (gameState.missionBatches[0].missions.length ||
+            gameState.missionBatches[0].completedMissions.length) {
+            throw new Error('The infeasible hold did not expire unfinished');
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), -2,
+        `The real refresh removes the infeasible hold without awarding points on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        gameState.round = 11;
+        gameState.missionBatches[0].missions = [
+            { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                square: [1, 2], required: 5, streak: 3, points: 2 }
+        ];
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (!order || order.to[0] !== 1 || order.to[1] !== 2) {
+            throw new Error('Bot did not return immediately to preserve the hold streak');
+        }
+        gameState.board[1][2] = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        finishMissionRound(11);
+        gameState.round = 12;
+        if (BotPlayers.plan(getBotObservation(1)).some(entry => entry.pieceId === 'traveller')) {
+            throw new Error('Bot abandoned a hold that can score at expiry');
+        }
+        finishMissionRound(12);
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+        `An immediate return preserves the streak and scores at refresh on a ${size}x${size} board`);
     vm.runInContext(`{
         setupBotMission(size);
         const unit = { id: 'enemy', player: 2, type: 'n' };
@@ -165,6 +402,106 @@ for (const size of [12, 16]) {
         `A bot earns hold and higher-value kill points on a ${size}x${size} board`);
     vm.runInContext(`{
         setupBotMission(size);
+        const royal = { id: 'bounty-target', player: 2, type: 'q' };
+        gameState.objectives[0] = [{ kind: 'bounty', points: 6, completed: false }];
+        gameState.missionBatches[0].expiresRound = 10;
+        gameState.missionBatches[0].missions = [{ kind: 'kill-unit', status: 'active',
+            targetPlayer: 2, targetUnit: { id: royal.id }, points: 3 }];
+        gameState.phase = 'RESOLVING';
+        gameState.captureRecipient = gameState.board[1][1];
+        gameState.pendingCapture = { id: 'bounty-capture', player: 1, contents: [royal], destination: [1, 1] };
+        const fate = BotPlayers.captureFate(getBotObservation(1), royal);
+        if (fate !== 'keep' || !decideCapture(1, 'bounty-capture', royal.id, fate)) {
+            throw new Error('Bot did not retain the royal for Bounty');
+        }
+        for (let round = 1; round <= 9; round++) {
+            gameState.round = round;
+            gameState.phase = 'PLANNING';
+            if (BotPlayers.plan(getBotObservation(1)).some(order => order.prisonerAction)) {
+                throw new Error('Bot executed the royal before Bounty scored');
+            }
+            updateMissionProgress(round);
+            gameState.round = round + 1;
+            updateObjectiveScores();
+            if (round < 9 && gameState.objectives[0][0].completed) {
+                throw new Error('Bounty scored before eight full rounds of custody');
+            }
+        }
+        if (!gameState.objectives[0][0].completed || gameState.scores[0] !== 6) {
+            throw new Error('Bounty did not score after eight full rounds of custody');
+        }
+        const action = BotPlayers.plan(getBotObservation(1)).find(order => order.unitId === royal.id);
+        if (action?.prisonerAction !== 'execute') throw new Error('Bot did not execute after Bounty scored');
+        gameState.plans[0] = [action];
+        resolvePrisonerPlans();
+        updateMissionProgress(10);
+        gameState.round = 11;
+        updateObjectiveScores();
+    }`, context);
+    assert.equal(vm.runInContext('gameState.scores[0]', context), 9,
+        `A bot scores Bounty before an expiring kill through real capture and prisoner rules on ${size}x${size}`);
+    for (const inRetreat of [false, true]) {
+        context.inRetreat = inRetreat;
+        vm.runInContext(`{
+            setupBotMission(size);
+            gameState.objectives[0] = [{ kind: 'bounty', points: 6, completed: false }];
+            gameState.missionBatches[0].missions = [];
+            gameState.committed = [false, false, false, false];
+            gameState.lockedPieceIds = new Set();
+            const prisoner = { id: 'alliance-royal', player: 1, type: 'q', originalPlayer: 2,
+                prisonerOf: 1, prisonerSinceRound: 1 };
+            if (inRetreat) {
+                gameState.retreating[0] = [{ player: 1, contents: [prisoner], battleSquare: [1, 1] }];
+            } else {
+                gameState.board[1][1].contents.push(prisoner);
+            }
+            gameState.diplomacy[0].requestedBy = 1;
+            const response = BotPlayers.wantsAlliance(getBotObservation(1), 2) ? 'accept' : 'decline';
+            if (response !== 'decline' || applyDiplomacyAction(0, 1, response) !== null) {
+                throw new Error('Bot failed to decline an alliance that releases its Bounty royal');
+            }
+            for (let round = 2; round <= 10; round++) {
+                gameState.round = round;
+                updateObjectiveScores();
+            }
+            if (!gameState.objectives[0][0].completed || gameState.scores[0] !== 6) {
+                throw new Error('Retained royal did not score Bounty');
+            }
+            if (applyDiplomacyAction(1, 0, 'request') !== null ||
+                !BotPlayers.wantsAlliance(getBotObservation(1), 2) ||
+                applyDiplomacyAction(0, 1, 'accept') !== null) {
+                throw new Error('Bot did not accept the alliance after Bounty scored');
+            }
+            updateObjectiveScores();
+            if (gameState.scores[0] !== 6 ||
+                !gameState.retreating[1].some(entry =>
+                    entry.released && entry.contents.some(unit => unit.id === prisoner.id))) {
+                throw new Error('Alliance did not release the royal while preserving Bounty points');
+            }
+        }`, context);
+    }
+    vm.runInContext(`{
+        setupBotMission(size);
+        const royal = { id: 'bounty-target', player: 2, type: 'q' };
+        gameState.objectives[0] = [{ kind: 'bounty', points: 2, completed: false }];
+        gameState.missionBatches[0].expiresRound = 9;
+        gameState.missionBatches[0].missions = [{ kind: 'kill-unit', status: 'active',
+            targetPlayer: 2, targetUnit: { id: royal.id }, points: 3 }];
+        gameState.phase = 'RESOLVING';
+        gameState.captureRecipient = gameState.board[1][1];
+        gameState.pendingCapture = { id: 'bounty-capture', player: 1, contents: [royal], destination: [1, 1] };
+        const fate = BotPlayers.captureFate(getBotObservation(1), royal);
+        if (fate !== 'execute' || !decideCapture(1, 'bounty-capture', royal.id, fate)) {
+            throw new Error('Bot did not choose the higher-value expiring kill');
+        }
+        updateMissionProgress(1);
+        gameState.round = 2;
+        updateObjectiveScores();
+    }`, context);
+    assert.equal(vm.runInContext('gameState.scores[0]', context), 3,
+        `A bot scores the higher-value expiring kill instead of Bounty on ${size}x${size}`);
+    vm.runInContext(`{
+        setupBotMission(size);
         const prisoner = { id: 'enemy', player: 1, type: 'n', originalPlayer: 2,
             prisonerOf: 1, prisonerSinceRound: 0 };
         gameState.board[1][1].contents.push(prisoner);
@@ -185,5 +522,141 @@ for (const size of [12, 16]) {
     }`, context);
     assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 5,
         `A bot earns release points through real prisoner resolution on a ${size}x${size} board`);
+    for (const kind of ['hold-unit-group-castle', 'hold-unit-type-castle']) {
+        context.kind = kind;
+        vm.runInContext(`{
+            setupBotMission(size);
+            gameState.round = 11;
+            gameState.board[1][4] = { id: 'castle', player: 1, type: 'r', contents: [
+                { id: 'tower', player: 1, type: 'r', castleId: 'castle', gate: [0, -1] }
+            ] };
+            const hold = { kind, status: 'active', castleId: 'castle',
+                required: 4, streak: 3, points: 6 };
+            if (kind === 'hold-unit-group-castle') hold.targetTypes = ['n'];
+            else hold.targetType = 'n';
+            gameState.missionBatches[0].missions = [
+                { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+                    square: [2, 1], required: 1, streak: 0, points: 2 },
+                hold
+            ];
+            const order = BotPlayers.plan(getBotObservation(1))
+                .find(entry => entry.pieceId === 'traveller');
+            if (!order || order.to[0] !== 2 || order.to[1] !== 1) {
+                throw new Error('Bot did not select the feasible competing hold');
+            }
+            gameState.board[2][1] = gameState.board[1][1];
+            gameState.board[1][1] = null;
+            finishMissionRound(11);
+            gameState.round = 12;
+            finishMissionRound(12);
+        }`, context);
+        assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+            `A bot scores a competing hold rather than an infeasible ${kind} on ${size}x${size}`);
+        vm.runInContext(`{
+            setupBotMission(size);
+            gameState.round = 12;
+            gameState.board[1][2] = gameState.board[1][1];
+            gameState.board[1][1] = null;
+            gameState.board[1][3] = { id: 'castle', player: 1, type: 'r', contents: [
+                { id: 'tower', player: 1, type: 'r', castleId: 'castle', gate: [0, -1] }
+            ] };
+            const hold = { kind, status: 'active', castleId: 'castle',
+                required: 4, streak: 3, points: 6 };
+            if (kind === 'hold-unit-group-castle') hold.targetTypes = ['n'];
+            else hold.targetType = 'n';
+            gameState.missionBatches[0].missions = [hold];
+            const order = BotPlayers.plan(getBotObservation(1))
+                .find(entry => entry.pieceId === 'traveller');
+            if (!order?.mergeAccepted || order.to[0] !== 1 || order.to[1] !== 3) {
+                throw new Error('Bot did not enter the castle in time to preserve the hold');
+            }
+            gameState.board[1][3].contents.push(...gameState.board[1][2].contents);
+            gameState.board[1][2] = null;
+            finishMissionRound(12);
+        }`, context);
+        assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 6,
+            `A bot preserves and completes an immediate ${kind} on ${size}x${size}`);
+        vm.runInContext(`{
+            setupBotMission(size);
+            gameState.board[1][3] = { id: 'castle', player: 1, type: 'r', contents: [
+                { id: 'tower', player: 1, type: 'r', castleId: 'castle', gate: [0, -1] }
+            ] };
+            const mission = { kind, status: 'active', castleId: 'castle',
+                required: 3, streak: 0, points: 2 };
+            if (kind === 'hold-unit-group-castle') mission.targetTypes = ['p', 'n'];
+            else mission.targetType = 'n';
+            gameState.missionBatches[0].missions = [mission];
+        }`, context);
+        for (let round = 1; round <= 12; round++) {
+            context.round = round;
+            vm.runInContext(`{
+                gameState.round = round;
+                const order = BotPlayers.plan(getBotObservation(1))
+                    .find(entry => entry.pieceId === 'traveller');
+                if (order) {
+                    if (order.isUnmerge) throw new Error('Unexpected split in garrison scenario');
+                    const piece = gameState.board[order.from[0]][order.from[1]];
+                    const destination = gameState.board[order.to[0]][order.to[1]];
+                    gameState.board[order.from[0]][order.from[1]] = null;
+                    if (destination) {
+                        if (!order.mergeAccepted || order.mergeWithPieceId !== destination.id) {
+                            throw new Error('Garrison entry did not request a merge');
+                        }
+                        destination.contents.push(...piece.contents);
+                    } else gameState.board[order.to[0]][order.to[1]] = piece;
+                }
+                updateMissionProgress(round);
+            }`, context);
+            if (vm.runInContext('gameState.missionPoints[0]', context) === 2) break;
+        }
+        assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+            `A bot completes ${kind} on a ${size}x${size} board with simulated movement`);
+    }
 }
+vm.runInContext(`{
+    setupBotMission(12);
+    gameState.biomes = Array.from({ length: 12 }, () => Array(12).fill('mountain'));
+    for (let column = 1; column <= 4; column++) gameState.biomes[1][column] = 'plains';
+    gameState.biomes[1][2] = 'river';
+    gameState.missionBatches[0].missions = [{
+        kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
+        square: [1, 4], required: 1, streak: 0, points: 2
+    }];
+    const piece = gameState.board[1][1];
+    const enter = BotPlayers.plan(getBotObservation(1)).find(order => order.pieceId === piece.id);
+    if (!enter || enter.to[0] !== 1 || enter.to[1] !== 2) {
+        throw new Error('Expected embarkation: ' + JSON.stringify(enter));
+    }
+    startRiverTransition(piece.contents, 'embarking', piece.id, enter.to);
+    gameState.round = 2;
+    if (canMoveWholePiece(piece, [], false) || BotPlayers.plan(getBotObservation(1)).some(order =>
+        order.pieceId === piece.id)) throw new Error('Embarking stack must wait');
+    const departure = getRiverDepartures().find(order => order.pieceId === piece.id);
+    if (!departure || departure.to[0] !== 1 || departure.to[1] !== 2) {
+        throw new Error('Expected automatic river departure');
+    }
+    gameState.board[1][1] = null;
+    piece.contents.forEach(unit => { delete unit.riverTransit; });
+    gameState.board[1][2] = piece;
+    gameState.round = 3;
+    const leave = BotPlayers.plan(getBotObservation(1)).find(order => order.pieceId === piece.id);
+    if (!leave || leave.to[0] !== 1 || leave.to[1] !== 3) throw new Error('Expected disembarkation');
+    startRiverTransition(piece.contents, 'disembarking', piece.id);
+    gameState.board[1][2] = null;
+    gameState.board[1][3] = piece;
+    gameState.round = 4;
+    if (canMoveWholePiece(piece, [], false) || BotPlayers.plan(getBotObservation(1)).some(order =>
+        order.pieceId === piece.id)) throw new Error('Disembarking stack must wait');
+    finishRiverDisembarkations();
+    gameState.round = 5;
+    const onward = BotPlayers.plan(getBotObservation(1)).find(order => order.pieceId === piece.id);
+    if (!onward || onward.to[0] !== 1 || onward.to[1] !== 4) {
+        throw new Error('Expected onward movement after disembarkation');
+    }
+    gameState.board[1][3] = null;
+    gameState.board[1][4] = piece;
+    updateMissionProgress(5);
+}`, context);
+assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
+    'A bot waits for real river transitions and completes a mission with simulated movement');
 console.log('Bot mission progress checks passed.');

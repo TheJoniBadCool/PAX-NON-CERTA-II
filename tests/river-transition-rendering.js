@@ -70,4 +70,17 @@ assert.match(rendered().innerHTML, /pawn-weapon-piece/, 'A lone weaponed Pawn di
 state.board[5][5].contents.push(api.createUnit(1, 'b', 'stack-bishop'));
 api.renderBoard();
 assert.equal(rendered().innerHTML, api.icons.p, 'A stacked army displays only its Pawn icon');
+state.board[5][5].contents.push(api.createUnit(1, 'n', 'siege-knight'));
+state.sieges = [{ id: 'test-siege', towerSquare: [5, 6], towerTimer: 2,
+    attackers: [{ pieceId: 'sword-pawn-army', player: 1, sourceSquare: [5, 5], timer: 2 }] }];
+api.renderBoard();
+const square = boardEl.children[5 * 12 + 5];
+assert(square.children.some(child => child.className === 'held-count'),
+    'A siege army still shows its stack amount');
+assert(square.children.some(child => child.className === 'siege-timer'),
+    'A siege timer remains visible alongside the stack amount');
+
+const css = fs.readFileSync('styles.css', 'utf8');
+assert.match(css, /\.siege-timer\s*\{[^}]*top:\s*1px;[^}]*right:\s*auto;[^}]*left:\s*1px;/);
+assert.match(css, /\.territory-board \.siege-timer\s*\{[^}]*left:\s*calc\([^;]+;[^}]*top:\s*auto;[^}]*bottom:\s*calc\(/);
 console.log('River transition icon rendering checks passed.');

@@ -10,7 +10,7 @@ for (const name of ['constants', 'models', 'game-state', 'setup-utils', 'map-geo
 }
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, initBoard, createStartingBoard, createSeededRandom, getTerritoryMap,
-        getRiverDisplayMap, generateRiverPaths })`, context);
+        getRiverDisplayMap, generateRiverPaths, isTowerPiece, getTowerGate })`, context);
 
 for (const size of [12, 16, 20, 24, 28, 32]) {
     for (const seed of ['river-a', 'river-b']) {
@@ -54,6 +54,12 @@ for (const size of [12, 16, 20, 24, 28, 32]) {
             undefined, undefined, undefined, undefined, true);
         assert.equal(JSON.stringify(generated), JSON.stringify(regenerated),
             'Starting boards with rivers are deterministic');
+        generated.board.forEach((row, r) => row.forEach((piece, c) => {
+            if (!api.isTowerPiece(piece)) return;
+            const [dr, dc] = api.getTowerGate(piece);
+            assert(['plains', 'river'].includes(generated.biomes[r + dr][c + dc]),
+                'Generated gate cells may be plains or rivers, but not mountains, forests, or hills');
+        }));
         assert(generated.biomes.flat().includes('river'), 'Enabled generation marks river cells');
         const riverMap = api.getRiverDisplayMap(map, generated.biomes);
         assert.equal(JSON.stringify(riverMap.delaunayEdges), JSON.stringify(map.delaunayEdges),

@@ -54,6 +54,19 @@ assert(battleCandidatesEl.innerHTML.includes('Chance to win 90.0%') &&
     battleCandidatesEl.innerHTML.includes('Chance to win 10.0%') &&
     battleCandidatesEl.innerHTML.includes('Total battle bonus 40%'),
     'The panel must display 90/10 odds and the combined bonus');
+assert((battleCandidatesEl.innerHTML.match(/90% elite winner casualty reduction/g) || []).length === 6,
+    'Each eligible elite must show its winner protection');
+const expectedKingRisk = casualtyChance(royalHost.contents[1], royalOdds[0].casualtyProbability,
+    false, false, royalHost.contents, royalOdds[0].probability) * 100;
+assert(battleCandidatesEl.innerHTML.includes(`winner casualty ${expectedKingRisk < 1
+    ? expectedKingRisk.toFixed(2) : Math.round(expectedKingRisk)}%`),
+    'Displayed casualty odds must include elite protection');
+const frozenOdds = snapshotBattleCandidateData(royalOdds);
+royalHost.contents[1].experience = 3;
+renderBattleCandidates({ candidates: [royalHost, candidate(2, 'p', 1)] }, null, new Set(), frozenOdds);
+assert(battleCandidatesEl.innerHTML.includes(`winner casualty ${expectedKingRisk < 1
+    ? expectedKingRisk.toFixed(2) : Math.round(expectedKingRisk)}%`),
+    'Post-battle tooltips must retain the odds used before survivors gain experience');
 const lancer = candidate(1, 'p', 1);
 lancer.contents[0].pawnWeapon = 'spear';
 const cavalry = candidate(2, 'n', 1);

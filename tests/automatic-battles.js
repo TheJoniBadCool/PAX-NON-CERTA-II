@@ -28,8 +28,9 @@ let nextId = 0;
 const timers = new Map();
 const random = Object.create(Math);
 random.random = () => 0;
+const casualtyCalls = [];
 const context = vm.createContext({
-    console, Math: random, Date: class extends Date { static now() { return now; } },
+    console, casualtyCalls, Math: random, Date: class extends Date { static now() { return now; } },
     document: { getElementById: getElement, createElement: element, querySelectorAll: () => [] },
     window: { addEventListener() {} }, requestAnimationFrame() {},
     setTimeout(callback, delay = 0) {
@@ -131,14 +132,44 @@ async function run() {
     assert.equal(getElement('clash-overlay').classList.contains('hidden'), true);
 
     reset();
+    vm.runInContext(`const originalCasualtyResolver = resolveCandidateCasualties;
+        resolveCandidateCasualties = (...args) => {
+            casualtyCalls.push(args);
+            return originalCasualtyResolver(...args);
+        };`, context);
+    const strong = piece(1, 'k', 'strong');
+    Object.assign(strong.contents[0], { routedStacks: 1, routedUntilRound: 30 });
+    for (let i = 0; i < 5; i++) strong.contents.push(api.createUnit(1, 'p', `strong-${i}`));
+    const weak = piece(2, 'p', 'weak');
+    state.board[5][4] = strong;
+    state.board[5][5] = weak;
+    const strongRolls = [0.5, 0.1];
+    random.random = () => strongRolls.length ? strongRolls.shift() : 0.99;
+    const strongBattle = api.processCollisionGroup({
+        type: 'TARGET', targetSquare: [5, 5],
+        candidates: [candidate(strong, [5, 4], [5, 5]),
+            candidate(weak, [5, 5], [5, 5], { isStationary: true })]
+    });
+    advance(7000);
+    assert.equal(casualtyCalls.find(args => !args[2])[5], 0.99,
+        'Ordinary battles pass the displayed win odds into winner casualty resolution');
+    assert.equal(state.deadPieces[0].length, 0,
+        'The elite winner survives a roll that would kill it without protection');
+    advance(6000);
+    await strongBattle;
+    casualtyCalls.length = 0;
+    random.random = () => 0;
+
+    reset();
     const tower = piece(1, 'r', 'tower');
     tower.contents.push(api.createUnit(1, 'p', 'guard', 'guard'));
     const catapult = piece(2, 'p', 'catapult');
     state.board[5][5] = tower;
     state.board[5][6] = catapult;
-    vm.runInContext(`resolveCandidateCasualties = candidate => ({
-        survivors: getPieceContents(candidate), casualties: [], captured: []
-    })`, context);
+    vm.runInContext(`resolveCandidateCasualties = (...args) => {
+        casualtyCalls.push(args);
+        return { survivors: getPieceContents(args[0]), casualties: [], captured: [] };
+    }`, context);
     const sallyGroup = {
         targetSquare: [5, 5], candidates: [
             candidate(catapult, [5, 6], [5, 6], { isSallyAttacker: true }),
@@ -160,6 +191,8 @@ async function run() {
     advance(1000);
     assert.match(getElement('clash-result').innerText, /Blue wins Sally Out/,
         'Sally Out recalculates the winner using the played card');
+    assert(Math.abs(casualtyCalls.find(args => !args[2])[5] - 0.6) < 1e-10,
+        'Sally Out passes the final card-adjusted win odds to winner casualty resolution');
     assert.equal(getElement('battle-countdown').innerText, 'Continuing in 6s');
     advance(6000);
     await sally;
@@ -167,12 +200,15 @@ async function run() {
     random.random = () => 0;
 
     reset();
+    casualtyCalls.length = 0;
     const one = candidate(piece(1, 'p', 'one'), [2, 2], [2, 3]);
     const two = candidate(piece(2, 'p', 'two'), [2, 3], [2, 3], { isStationary: true });
     const allied = api.fightAlliedSides([[one], [two]], [2, 3]);
     advance(5999);
     assert.equal(getElement('clash-result').innerText, 'Ready');
     advance(1);
+    assert.equal(casualtyCalls.find(args => !args[2])[5], 0.5,
+        'Allied battles pass the winning side’s win odds to casualty resolution');
     assert.equal(getElement('battle-countdown').innerText, 'Continuing in 6s');
     advance(6000);
     await allied;
