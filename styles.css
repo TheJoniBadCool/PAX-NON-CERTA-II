@@ -3207,7 +3207,7 @@
 
         .purchase-requirements {
             position: fixed;
-            z-index: 200;
+            z-index: 4001;
             max-width: min(32rem, calc(100vw - 8px));
             padding: 0.4rem;
             border: 1px solid #64748b;

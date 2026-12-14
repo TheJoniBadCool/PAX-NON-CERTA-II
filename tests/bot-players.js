@@ -37,12 +37,69 @@ function fixture() {
 }
 {
     const state = fixture();
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    state.board[1][2] = [{ id: 'enemy-stack', player: 2, type: 'p',
+        contents: [{ id: 'enemy-pawn', player: 2, type: 'p' }] }];
+    assert.equal(bots.stopSignTarget(state, [2, 3]), 2,
+        'Stop Sign targets an eligible visible opponent threatening a friendly Castle');
+    assert.equal(bots.stopSignTarget(state, [3]), null,
+        'Stop Sign does not target an opponent that is not eligible for hostile actions');
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert.equal(bots.stopSignTarget(state, [2]), null,
+        'Stop Sign does not target an allied threat');
+    state.diplomacy = [{ players: [0, 1], status: 'war' }];
+    state.missions.missions = [{ kind: 'no-attack-player', status: 'active', targetPlayer: 2 }];
+    assert.equal(bots.stopSignTarget(state, [2]), null,
+        'Stop Sign respects a mission prohibiting hostile action against the opponent');
+    state.missions.missions = [];
+    state.board[1][2] = [];
+    state.board[10][10] = [{ id: 'distant-enemy', player: 2, type: 'p',
+        contents: [{ id: 'distant-pawn', player: 2, type: 'p' }] }];
+    assert.equal(bots.stopSignTarget(state, [2]), null,
+        'Stop Sign is saved when the opponent has no visible force near a protected asset');
+}
+{
+    const state = fixture();
     const evaluate = (goal, steps = 1, attackOdds = null, commitments = 0, first = [4, 4]) =>
         bots.scoreGoal(state, goal, steps, attackOdds, [], commitments, first);
+    for (const points of [0, 2, 4, 8, 12, 16]) {
+        const missionScore = evaluate({ weight: 30,
+            mission: { kind: 'attack-player', status: 'active', points } });
+        const objectiveScore = evaluate({ weight: 30, objective: { points } });
+        assert.equal(missionScore, objectiveScore,
+            `Mission and objective rewards of ${points} points use the same score scale`);
+    }
+    for (const kind of ['attack-player', 'attack-unit', 'capture-unit', 'raid']) {
+        const mission = { kind, status: 'active', triggered: true };
+        assert.equal(evaluate({ weight: 40, mission }), 0,
+            `An already-triggered ${kind} gives no movement reward`);
+    }
+    assert(evaluate({ weight: 40, mission: { kind: 'attack-player', status: 'active' } }) > 0,
+        'An untriggered attack mission still has movement value');
+    assert(evaluate({ weight: 40, mission: { kind: 'hold-prisoner', status: 'active',
+        triggered: true } }) > 0, 'Continuing missions are not mistaken for one-time events');
     const lowValue = { weight: 30, objective: { points: 2 } };
     const highValue = { weight: 30, objective: { points: 10 } };
     assert(evaluate(highValue) > evaluate(lowValue),
         'Goal value reflects permanent objective points');
+    const expansionist = { kind: 'expansionist', points: 8, completed: false };
+    const expansionGoal = { weight: 30, objective: expansionist };
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    state.provinceOwners = [1, 1, 1, 2, 2, 2, 3];
+    const tiedLead = evaluate(expansionGoal);
+    state.provinceOwners = [1, 1, 2, 2, 2, 3];
+    const oneBehind = evaluate(expansionGoal);
+    state.provinceOwners = [1, 2, 2, 2, 2, 3];
+    const distantDeficit = evaluate(expansionGoal);
+    state.provinceOwners = [1, 1, 1, 1, 2, 2, 3];
+    const soleLead = evaluate(expansionGoal);
+    assert(tiedLead > oneBehind && oneBehind > distantDeficit && tiedLead > soleLead,
+        'Expansionist castle goals respond to public standings and prioritize a tie-break lead');
+    state.provinceOwners = [1, null, null, null, ...Array(12).fill(null)];
+    state.activePlayers = undefined;
+    state.eliminated = [false, false, false, false];
     assert(evaluate({ weight: 30 }, 1) > evaluate({ weight: 30 }, 4),
         'Shorter feasible routes are preferred over distant equivalents');
     assert(evaluate({ weight: 30 }, 1, null, 0) > evaluate({ weight: 30 }, 1, null, 1),
@@ -57,6 +114,73 @@ function fixture() {
     assert(evaluate({ weight: 30 }, 1, null, 0, [1, 1]) >
         bots.scoreGoal(state, { weight: 30 }, 1, null, [visibleEnemy], 0, [1, 1]),
         'Visible hostile units make exposed routes less attractive');
+    const castle = state.board[1][1][0];
+    const defensiveLocations = [
+        { piece: castle, square: [1, 1] },
+        { piece: visibleEnemy.piece, square: Array.from(neighbor) }
+    ];
+    const defensiveGoal = { weight: 48, square: [1, 1] };
+    const unvaluedDefense = bots.scoreGoal(state, defensiveGoal, 1, null,
+        defensiveLocations, 0, [1, 1]);
+    state.objectives = [
+        { kind: 'defendor', points: 12, castleLost: false },
+        { kind: 'capital-loss-penalty', castleId: 'tower', points: -6, completed: false }
+    ];
+    const protectedCastle = bots.scoreGoal(state, defensiveGoal, 1, null,
+        defensiveLocations, 0, [1, 1]);
+    assert(protectedCastle > unvaluedDefense,
+        'Visible threats to castles with Defendor or capital-loss stakes gain defensive priority');
+    const valuedProtection = bots.scoreGoal(state, { ...defensiveGoal, weight: 15 }, 1,
+        null, defensiveLocations, 0, [1, 1]);
+    const weakReward = bots.scoreGoal(state, { weight: 18 }, 1, null, [], 0, [4, 4]);
+    assert(valuedProtection > weakReward,
+        'Visible protection backed by objective and penalty value beats a weak short-term reward');
+    state.objectives = [
+        { kind: 'clean-dynasty', points: 8, royalUnits: [{ id: 'king', type: 'k' }] },
+        { kind: 'royal-death-penalty', points: -6, unitIds: ['king'], completed: false }
+    ];
+    const protectedDynasty = bots.scoreGoal(state, defensiveGoal, 1, null,
+        defensiveLocations, 0, [1, 1]);
+    assert(protectedDynasty > unvaluedDefense,
+        'Visible threats to a castle holding a scored Royal gain defensive priority');
+    state.objectives = [
+        { kind: 'lose', castleId: 'tower', points: 10, completed: false }
+    ];
+    const intentionalLoss = bots.scoreGoal(state, defensiveGoal, 1, null,
+        defensiveLocations, 0, [1, 1]);
+    assert(intentionalLoss < unvaluedDefense,
+        'An active intentional-loss objective tempers the urge to defend that castle');
+    state.objectives = [];
+    const pawnArmy = { id: 'army', player: 1, type: 'p',
+        contents: [{ id: 'army-pawn', type: 'p' }] };
+    const royalArmy = { ...pawnArmy, contents: [{ id: 'army-king', type: 'k' }] };
+    const threat = count => ({ piece: { id: `threat-${count}`, player: 2, type: 'p',
+        contents: Array.from({ length: count }, (_, index) =>
+            ({ id: `threat-${count}-${index}`, type: 'p' })) }, square: Array.from(neighbor) });
+    const goal = { weight: 30 };
+    const safeScore = bots.scoreGoal(state, goal, 1, null, [], 0, [1, 1], pawnArmy);
+    const weakThreatScore = bots.scoreGoal(state, goal, 1, null, [threat(1)], 0,
+        [1, 1], pawnArmy);
+    const strongThreatScore = bots.scoreGoal(state, goal, 1, null, [threat(5)], 0,
+        [1, 1], pawnArmy);
+    const royalThreatScore = bots.scoreGoal(state, goal, 1, null, [threat(1)], 0,
+        [1, 1], royalArmy);
+    const unknownThreat = threat(1);
+    unknownThreat.piece.inspectable = false;
+    const unknownThreatScore = bots.scoreGoal(state, goal, 1, null,
+        [unknownThreat], 0, [1, 1], pawnArmy);
+    assert(safeScore > weakThreatScore && weakThreatScore > strongThreatScore,
+        'Visible threats are weighted by their estimated strength, not only their count');
+    assert(weakThreatScore > royalThreatScore,
+        'Threats weigh more heavily when moving a royal stack');
+    assert(weakThreatScore > unknownThreatScore,
+        'Uninspectable threats add a conservative uncertainty margin without revealing their composition');
+    state.objectives = [{ kind: 'army', points: 12 }];
+    const powerfulThreatScore = bots.scoreGoal(state, goal, 1, null,
+        [threat(1)], 0, [1, 1], pawnArmy);
+    assert(powerfulThreatScore < weakThreatScore,
+        'Powerful makes an otherwise ordinary army more cautious around visible threats');
+    state.objectives = [];
 
     const mission = { kind: 'hold-nearby', status: 'active', points: 5, required: 4, streak: 0,
         square: [4, 6] };
@@ -110,6 +234,11 @@ function fixture() {
     state.missions.missions.pop();
     state.missions.expiresRound = 3;
     mission.kind = 'raid-count';
+    mission.targetPlayer = 2;
+    mission.province = 0;
+    mission.resourceType = 'wood';
+    state.provinceOwners[0] = 2;
+    state.resourceSites = [{ province: 0, type: 'wood', square: [...mission.square] }];
     mission.streak = 0;
     mission.turns = 3;
     const accumulatedRaid = evaluate({ weight: 30, mission }, 2);
@@ -187,6 +316,11 @@ function fixture() {
     state.missions.missions = [{ kind: 'no-attack-player', status: 'active', targetPlayer: 2 }];
     assert.equal(bots.mayUseHostileAction(state, 2), false,
         'A no-attack mission also suppresses hostile special actions against its target');
+    state.diplomacy = [];
+    state.missions.missions = [{ kind: 'avoid-player', status: 'active', targetPlayer: 2 }];
+    assert.equal(bots.sabotageTarget(state), 3,
+        'Avoid-player suppresses sabotage against its target but permits an unrelated opponent');
+    assert.equal(bots.mayUseHostileAction(state, 2), false);
 }
 const view = fixture();
 {
@@ -213,11 +347,136 @@ const view = fixture();
         'An adjacent Bishop reveals a forest entrance');
     state.visibility[1][2] = false;
     assert(!bots.plan(state).some(order => order.sallyOut), 'A fogged entrance is not complete');
+    state.visibility[1][2] = true;
+    const king = castle.contents.find(unit => unit.type === 'k');
+    castle.contents = castle.contents.filter(unit => unit.type !== 'k');
+    state.objectives = [{ kind: 'lose', castleId: 'tower', points: 10, completed: false }];
+    assert(!bots.plan(state).some(order => order.sallyOut),
+        'A profitable loss objective lets a ready siege continue instead of sallying');
+    state.objectives.push({ kind: 'capital-loss-penalty', castleId: 'tower',
+        points: -6, completed: false });
+    assert(!bots.plan(state).some(order => order.sallyOut),
+        'The loss objective can outweigh the matching capital penalty');
+    state.objectives[0].points = 5;
+    assert(bots.plan(state).some(order => order.sallyOut),
+        'The bot defends the capital when the loss penalty outweighs the objective');
+    state.objectives = [{ kind: 'lose', castleId: 'tower', points: 10, completed: false },
+        { kind: 'defendor', points: 12, castleLost: false }];
+    assert(bots.plan(state).some(order => order.sallyOut),
+        'The bot preserves a higher-value Defendor objective over a castle loss');
+    state.objectives = [{ kind: 'lose', castleId: 'tower', points: 10, completed: false },
+        { kind: 'conquer', castleId: 'tower', points: 12, completed: true }];
+    assert(bots.plan(state).some(order => order.sallyOut),
+        'The bot preserves a higher-value Conquer objective over a castle loss');
+    state.objectives = [{ kind: 'lose', castleId: 'tower', points: 10, completed: false }];
+    state.missions.missions = [{ kind: 'protect-castle', status: 'active',
+        castleId: 'tower', points: 12 }];
+    assert(bots.plan(state).some(order => order.sallyOut),
+        'The bot preserves a higher-value protect-castle mission over a castle loss');
+    state.missions.missions = [];
+    castle.contents.push(king);
+    assert(bots.plan(state).some(order => order.sallyOut),
+        'A Royal takes precedence over a profitable castle-loss objective');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    state.resourceSites = [];
+    const square = [5, 5];
+    const map = vm.runInContext(
+        'getTerritoryMap(12, undefined, "legacy", "same")', context);
+    const province = map.provinceCells[square[0] * 12 + square[1]];
+    state.provinceOwners = Array(16).fill(null);
+    state.provinceOwners[province] = 1;
+    state.resourceSites = [{ province, type: 'gold', square }];
+    const neighbors = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), next => Array.from(next));
+    state.board[neighbors[0][0]][neighbors[0][1]] = [{ id: 'resource-threat', player: 2, type: 'p',
+        contents: Array.from({ length: 5 }, (_, index) => ({ id: `resource-attacker-${index}`, type: 'p' })) }];
+    state.board[neighbors[1][0]][neighbors[1][1]] = [{ id: 'resource-guard', player: 1, type: 'n',
+        contents: [{ id: 'resource-guard-unit', type: 'n' }] }];
+    state.missions.missions = [{ kind: 'protect-resource', status: 'active',
+        province, resourceType: 'gold', square, targetPlayer: 1 }];
+    const validPlan = bots.plan(state);
+    assert(validPlan.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A visible threat to the matching owned resource site activates its protection mission');
+    state.resourceSites = [];
+    const staleSitePlan = bots.plan(state);
+    assert(!staleSitePlan.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A stale resource coordinate is not defended as the mission target');
+    state.resourceSites = [{ province, type: 'gold', square }];
+    state.provinceOwners[province] = 2;
+    const lostProvincePlan = bots.plan(state);
+    assert(!lostProvincePlan.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A resource protection mission stops directing orders after its province is lost');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    const map = vm.runInContext(
+        'getTerritoryMap(12, undefined, "legacy", "same")', context);
+    const provinceAt = ([r, c]) => map.provinceCells[r * 12 + c];
+    let entry, enemySquare, source;
+    for (let r = 0; r < 12 && !entry; r++) for (let c = 0; c < 12 && !entry; c++) {
+        const square = [r, c];
+        if (provinceAt(square) !== 0) continue;
+        const neighbors = Array.from(vm.runInContext(
+            `getTerritoryNeighbors(${r}, ${c}, getTerritoryMap(12, undefined, "legacy", "same"))`,
+            context), next => Array.from(next));
+        const opponentEntry = neighbors.find(next => provinceAt(next) === 1);
+        const friendlySource = neighbors.find(next => provinceAt(next) === 0);
+        if (opponentEntry && friendlySource) {
+            entry = square;
+            enemySquare = opponentEntry;
+            source = friendlySource;
+        }
+    }
+    assert(entry && enemySquare && source, 'The map fixture has an accessible province boundary');
+    state.provinceOwners = Array(16).fill(null);
+    state.provinceOwners[0] = 1;
+    state.provinceOwners[1] = 2;
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    state.board[source[0]][source[1]] = [{ id: 'border-guard', player: 1, type: 'n',
+        contents: Array.from({ length: 4 }, (_, index) => ({ id: `border-horse-${index}`, type: 'n' })) }];
+    state.board[enemySquare[0]][enemySquare[1]] = [{ id: 'border-threat', player: 2, type: 'p',
+        inspectable: true, contents: [{ id: 'border-pawn', type: 'p' }] }];
+    state.missions.missions = [{ kind: 'keep-enemies-out', status: 'active', required: 12, streak: 0 }];
+    const guarded = bots.plan(state);
+    assert(guarded.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0') &&
+        guarded.some(order => order.pieceId === 'border-guard' &&
+            order.to[0] === entry[0] && order.to[1] === entry[1]),
+    'A reachable border is guarded when a visible active opponent can legally enter');
+    state.board[enemySquare[0]][enemySquare[1]] = [];
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'An unthreatened border does not attract unnecessary defenders');
+    state.board[entry[0]][entry[1]] = [{ id: 'intruder', player: 2, type: 'p',
+        inspectable: true, contents: [{ id: 'intruder-pawn', type: 'p' }] }];
+    const invaded = bots.plan(state);
+    assert(invaded.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'An opponent already occupying bot territory is treated as an intruder to remove');
+    state.missions.missions[0].status = 'completed';
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'Completed keep-enemies-out missions do not keep diverting units');
 }
 {
     const state = fixture();
     state.builderProgress = { castles: [], resources: [] };
     state.objectives = [{ kind: 'builder', points: 5 }];
+    state.provinceCells = Array(12 * 12).fill(0);
+    state.board[2][2] = [{ id: 'builder-castle-2', player: 1, type: 'r',
+        contents: [{ id: 'builder-tower-2', type: 'r', castleId: 'builder-castle-2' }] }];
+    state.board[3][3] = [{ id: 'builder-castle-3', player: 1, type: 'r',
+        contents: [{ id: 'builder-tower-3', type: 'r', castleId: 'builder-castle-3' }] }];
+    state.provinceResources = [[
+        { type: 'food', productionUpgraded: false },
+        { type: 'wood', productionUpgraded: false },
+        { type: 'gold', productionUpgraded: false }
+    ]];
+    state.resources[0] = { food: 20, wood: 20, stone: 20, gold: 20 };
     assert(bots.purchasePriority(state, 'castle', 'tower') >
         bots.purchasePriority(state, 'pawn-spear', 'castle:tower'), 'Builder progress beats routine recruitment');
     state.objectives = [];
@@ -232,6 +491,16 @@ const view = fixture();
     ]];
     assert(bots.purchasePriority(state, 'resource', '0:1') >
         bots.purchasePriority(state, 'resource', '0:0'), 'Production upgrades favor higher-yield sites');
+    state.provinceResources[0][0].productionChance = 100;
+    state.resources[0].wood = 0;
+    state.resources[0].gold = 5;
+    assert(bots.purchasePriority(state, 'resource', '0:0') >
+        bots.purchasePriority(state, 'resource', '0:1'),
+    'Equal-yield upgrades favor a scarce resource');
+    state.resources[0].wood = 5;
+    assert.equal(bots.purchasePriority(state, 'resource', '0:0'),
+        bots.purchasePriority(state, 'resource', '0:1'),
+        'The shortage bonus disappears when stocks recover');
     const ordinary = bots.purchasePriority(state, 'castle', 'tower');
     state.objectives = [{ kind: 'capital-loss-penalty', castleId: 'tower', completed: false }];
     assert(bots.purchasePriority(state, 'castle', 'tower') > ordinary,
@@ -239,24 +508,317 @@ const view = fixture();
 }
 {
     const state = fixture();
-    const candidate = (player, count, terrainBonus = 0) => ({
-        player, pieceId: `side-${player}`, terrainBonus,
-        contents: Array.from({ length: count }, (_, i) => ({ id: `${player}-${i}`, player, type: 'p' }))
+    state.provinceCells = Array(12 * 12).fill(0);
+    state.provinceOwners = [1, 2, ...Array(14).fill(null)];
+    state.board[2][2] = [{ id: 'builder-castle-2', player: 1, type: 'r',
+        contents: [{ id: 'builder-tower-2', type: 'r', castleId: 'builder-castle-2',
+            castleUpgradeLevel: 0 }] }];
+    state.board[3][3] = [{ id: 'builder-castle-3', player: 1, type: 'r',
+        contents: [{ id: 'builder-tower-3', type: 'r', castleId: 'builder-castle-3',
+            castleUpgradeLevel: 0 }] }];
+    state.board[4][4] = [{ id: 'maxed-castle', player: 1, type: 'r',
+        contents: [{ id: 'maxed-tower', type: 'r', castleId: 'maxed-castle',
+            castleUpgradeLevel: 2 }] }];
+    state.provinceCells[5 * 12 + 5] = 1;
+    state.board[5][5] = [{ id: 'hostile-province-castle', player: 1, type: 'r',
+        contents: [{ id: 'hostile-province-tower', type: 'r',
+            castleId: 'hostile-province-castle', castleUpgradeLevel: 0 }] }];
+    state.provinceResources = [[
+        { type: 'food', productionUpgraded: false },
+        { type: 'wood', productionUpgraded: false },
+        { type: 'gold', productionUpgraded: true }
+    ], { type: 'stone', productionUpgraded: false }];
+    state.builderProgress = { castles: ['tower'], resources: ['0:0'] };
+    state.objectives = [{ kind: 'builder', points: 8, completed: false }];
+    state.resources[0] = { food: 5, wood: 5, stone: 5, gold: 5 };
+    state.victoryPoints = 24;
+    state.scores = [0, 0, 0, 0];
+    state.activePlayers = [true, true, false, false];
+    state.eliminated = [false, false, true, true];
+    const plan = bots.builderConstructionPlan(state);
+    assert.deepEqual(Array.from(plan.castleTargets).sort(),
+        ['builder-tower-2', 'builder-tower-3'],
+        'Builder eligibility excludes credited, max-level, and non-owned-province Castles');
+    assert.deepEqual(Array.from(plan.resourceTargets), ['0:1'],
+        'Builder eligibility excludes credited, upgraded, and non-owned sites');
+    assert.equal(plan.canComplete, false,
+        'Construction is not valued when the currently eligible distinct targets cannot finish Builder');
+
+    state.provinceResources[0].push({ type: 'stone', productionUpgraded: false });
+    const feasible = bots.builderConstructionPlan(state);
+    assert(feasible.canComplete && feasible.actionsRemaining === 4,
+        'Builder completion accounts for all remaining Castle and resource upgrades');
+    const castleCost = { stone: 3, food: 1, wood: 2, gold: 1 };
+    const siteCost = { stone: 2, wood: 2, food: 2, gold: 1 };
+    const castleBonus = bots.builderConstructionBonus(state, 'castle', 'builder-tower-2', castleCost);
+    const siteBonus = bots.builderConstructionBonus(state, 'resource', '0:1', siteCost);
+    assert(castleBonus > 0 && siteBonus > 0,
+        'Eligible uncredited construction receives Builder value when completion remains feasible');
+    assert.equal(bots.builderConstructionBonus(state, 'castle', 'tower', castleCost), 0,
+        'An already credited Castle receives no additional Builder value');
+    assert.equal(bots.builderConstructionBonus(state, 'castle', 'maxed-castle', castleCost), 0,
+        'An ineligible Castle receives no Builder value');
+    assert.equal(bots.builderConstructionBonus(state, 'resource', '0:0', siteCost), 0,
+        'An already credited resource site receives no additional Builder value');
+    assert(castleBonus > bots.builderConstructionBonus(state, 'castle', 'builder-tower-2',
+        { stone: 30, food: 10, wood: 20, gold: 10 }),
+    'Construction utility accounts for the cost burden relative to the bot stockpile');
+    state.resources[0] = { food: 1, wood: 5, stone: 5, gold: 5 };
+    assert(bots.builderConstructionBonus(state, 'castle', 'builder-tower-2', castleCost) >
+        bots.builderConstructionBonus(state, 'resource', '0:1', siteCost),
+    'The Castle and resource-site price schedules are weighed against available stock');
+
+    state.scores = [16, 20, 0, 0];
+    const closeToEnd = bots.builderConstructionPlan(state);
+    assert(closeToEnd.tooLateForMultiRoundBuild,
+        'A public score within one Builder award of victory defers a multi-round build');
+    assert.equal(bots.builderConstructionBonus(state, 'castle', 'builder-tower-2', castleCost), 0,
+        'Multi-round Builder investment is skipped when public score timing makes completion unlikely');
+    state.objectives = [
+        { kind: 'richest', points: 2 },
+        { kind: 'builder', points: 8, completed: false }
+    ];
+    assert.equal(bots.purchaseAllowed(state, { gold: 1 }, 'castle', {}, 'builder-tower-2'), false,
+        'An infeasible near-end Builder target cannot justify spending the Richest reserve');
+    state.objectives = [{ kind: 'builder', points: 8, completed: false }];
+    state.builderProgress = { castles: ['tower', 'builder-castle-2', 'builder-castle-3'],
+        resources: ['0:0', '0:1', '0:3'] };
+    state.provinceResources[0][3].productionUpgraded = true;
+    const lastAction = bots.builderConstructionPlan(state);
+    assert.equal(lastAction.actionsRemaining, 0,
+        'Completed construction requirements leave no further Builder work');
+
+    state.builderProgress = { castles: ['tower', 'builder-castle-2'],
+        resources: ['0:0', '0:1', '0:3'] };
+    const finalCastle = bots.builderConstructionPlan(state);
+    assert.equal(finalCastle.actionsRemaining, 1);
+    assert(bots.builderConstructionBonus(state, 'castle', 'builder-tower-3', castleCost) > 0,
+        'A final upgrade can still score Builder immediately near the public victory threshold');
+
+    state.resources[0] = { food: 3, wood: 2, stone: 3, gold: 1 };
+    assert.equal(bots.purchaseAllowed(state, castleCost, 'castle', { food: 1, wood: 1 }), false,
+        'Food and Wood reserved for existing plans remain unavailable for construction');
+    state.resources[0] = { food: 4, wood: 4, stone: 4, gold: 2 };
+    assert.equal(bots.purchaseAllowed(state, castleCost, 'castle'), true,
+        'Affordable construction passes the bot heuristic and remains subject to host validation');
+}
+{
+    const state = fixture();
+    state.objectives = [{ kind: 'army', points: 8, completed: false }];
+    state.activePlayers = [true, true, false, false];
+    state.eliminated = [false, false, true, true];
+    state.scores = [10, 10, 0, 0];
+    const tied = bots.purchasePriority(state, 'pawn-spear', 'castle:tower');
+    state.scores = [12, 10, 0, 0];
+    state.objectives[0].completed = true;
+    const leading = bots.purchasePriority(state, 'pawn-spear', 'castle:tower');
+    state.scores = [8, 10, 0, 0];
+    state.objectives[0].completed = false;
+    const trailing = bots.purchasePriority(state, 'pawn-spear', 'castle:tower');
+    assert(trailing > tied && tied > leading,
+        'Powerful recruitment urgency rises when publicly trailing and tapers after a scored lead while publicly ahead');
+
+    state.scores = [10, 10, 0, 0];
+    state.objectives[0].completed = false;
+    const ordinaryStrength = bots.armyRecruitmentValue(state, 'pawn-spear');
+    state.board[3][3] = [{ id: 'visible-opponent', player: 2, type: 'p',
+        contents: Array.from({ length: 10 }, (_, index) => ({ id: `opp-${index}`, type: 'p' })) }];
+    assert.equal(bots.armyRecruitmentValue(state, 'pawn-spear'), ordinaryStrength,
+        'Partial visible opponent strength does not stand in for unavailable public army standings');
+
+    state.board[3][3] = [];
+    state.retreating = [{ contents: [{ id: 'returning-horse', player: 1, type: 'n' }] }];
+    assert(bots.armyRecruitmentValue(state, 'pawn-spear') < ordinaryStrength,
+        'The objective counts the bot’s observed retreating combat units when valuing another recruit');
+    state.retreating = [];
+    state.board[3][4] = [{ id: 'reinforcement-stack', player: 1, type: 'b',
+        contents: Array.from({ length: 8 }, (_, index) => ({ id: `own-bishop-${index}`, player: 1, type: 'b' })) }];
+    assert(bots.armyRecruitmentValue(state, 'pawn-spear') < ordinaryStrength,
+        'The objective values marginal recruits less when the bot already observes a larger combat force');
+    state.board[3][4] = [{ id: 'pawn-limit', player: 1, type: 'p',
+        contents: Array.from({ length: 6 }, (_, index) => ({ id: `own-pawn-${index}`, player: 1, type: 'p' })) }];
+    assert.equal(bots.armyRecruitmentValue(state, 'pawn-spear'), 0,
+        'A recruit at the observed legal Pawn limit has no strategic value');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'mission-army', player: 1, type: 'n', contents: [
+        { id: 'mission-horse', type: 'n' }, { id: 'escort', type: 'n' },
+        { id: 'escort-2', type: 'n' }
+    ] }];
+    state.board[5][6] = [{ id: 'mission-enemy', player: 2, type: 'p',
+        contents: [{ id: 'enemy-unit', type: 'p' }] }];
+    const attack = { kind: 'attack-player', status: 'active', targetPlayer: 2 };
+    state.missions.missions = [attack, { kind: 'hold-nearby', status: 'active',
+        targetUnit: { id: 'mission-horse' }, square: [1, 5], required: 1 }];
+    assert.deepEqual(Array.from(bots.plan(state).find(order => order.pieceId === 'mission-army').to),
+        [5, 6], 'An unsatisfied nearby attack is pursued');
+    attack.triggered = true;
+    assert.notDeepEqual(Array.from(bots.plan(state).find(order => order.pieceId === 'mission-army').to),
+        [5, 6], 'After the attack is recorded the army pursues its remaining mission');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
+    const origin = [5, 5];
+    const neighbors = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square));
+    const targetSquare = neighbors[0], unrelatedSquare = neighbors[1];
+    state.board[origin[0]][origin[1]] = [{ id: 'named-hunter', player: 1, type: 'p',
+        contents: Array.from({ length: 5 }, (_, i) => ({ id: `hunter-${i}`, type: 'p' })) }];
+    state.board[targetSquare[0]][targetSquare[1]] = [{ id: 'named-target', player: 2, type: 'p',
+        contents: [{ id: 'named-target-unit', type: 'p' }] }];
+    state.board[unrelatedSquare[0]][unrelatedSquare[1]] = [{ id: 'unrelated-target', player: 3, type: 'p',
+        contents: [{ id: 'unrelated-target-unit', type: 'p' }] }];
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    const mission = { kind: 'attack-player', status: 'active', targetPlayer: 2, points: 3 };
+    state.missions.missions = [mission];
+    assert.deepEqual(Array.from(bots.plan(state).find(order =>
+        order.pieceId === 'named-hunter').to), targetSquare,
+    'An attack-player mission pursues only its named opponent');
+
+    mission.triggered = true;
+    assert(!bots.plan(state).some(order => order.pieceId === 'named-hunter'),
+        'A completed attack-player event no longer directs movement');
+    mission.triggered = false;
+    state.diplomacy.push({ players: [0, 1], status: 'allied' });
+    assert(!bots.plan(state).some(order => order.pieceId === 'named-hunter'),
+        'An attack-player mission is stale once its target becomes an ally');
+    state.diplomacy = [];
+    state.eliminated[1] = true;
+    assert(!bots.plan(state).some(order => order.pieceId === 'named-hunter'),
+        'An attack-player mission stops pursuing an eliminated target');
+    state.eliminated[1] = false;
+    state.missions.missions.push({
+        kind: 'no-attack-player', status: 'active', targetPlayer: 2
     });
-    const close = { candidates: [candidate(1, 2), candidate(2, 2, 0.25)] };
-    assert(bots.useBattleCard(state, close), 'A ward is useful in a close battle');
-    assert(bots.useBattleCard(state, close, 'inspiring-speech'),
+    assert(!bots.plan(state).some(order => order.pieceId === 'named-hunter'),
+        'A target prohibited by an active no-attack mission is not pursued');
+    state.board[targetSquare[0]][targetSquare[1]] = [];
+    state.board[0][0] = [{ id: 'distant-target', player: 2, type: 'p',
+        contents: [{ id: 'distant-target-unit', type: 'p' }] }];
+    const unrelatedAttack = { kind: 'attack-player', status: 'active', targetPlayer: 3, points: 3 };
+    state.missions.missions = [unrelatedAttack];
+    const unrelatedOrder = bots.plan(state).find(order => order.pieceId === 'named-hunter');
+    state.missions.missions = [
+        { kind: 'avoid-player', status: 'active', targetPlayer: 2 }, unrelatedAttack
+    ];
+    const permittedOrder = bots.plan(state).find(order => order.pieceId === 'named-hunter');
+    assert(unrelatedOrder && permittedOrder);
+    assert.deepEqual(Array.from(permittedOrder.to), Array.from(unrelatedOrder.to),
+    'Avoid-player blocks its named opponent without blocking a legal unrelated target');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    const source = [5, 5];
+    const target = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))[0];
+    state.board[source[0]][source[1]] = [{ id: 'uncertain-hunter', player: 1, type: 'p',
+        contents: [{ id: 'hunter-1', type: 'p' }, { id: 'hunter-2', type: 'p' }] }];
+    const defender = { id: 'uncertain-defender', player: 2, type: 'p',
+        inspectable: true, contents: [{ id: 'defender-unit', type: 'p' }] };
+    state.board[target[0]][target[1]] = [defender];
+    state.missions.missions = [{ kind: 'attack-player', status: 'active', targetPlayer: 2 }];
+    assert(bots.plan(state).some(order => order.pieceId === 'uncertain-hunter'),
+        'A modest advantage permits an attack against a known defender');
+    state.biomes[target[0]][target[1]] = 'river';
+    assert(!bots.plan(state).some(order => order.pieceId === 'uncertain-hunter' &&
+        order.to[0] === target[0] && order.to[1] === target[1]),
+    'River combat remains an even-odds estimate');
+    state.biomes[target[0]][target[1]] = 'plains';
+    defender.inspectable = false;
+    assert(!bots.plan(state).some(order => order.pieceId === 'uncertain-hunter' &&
+        order.to[0] === target[0] && order.to[1] === target[1]),
+        'Unknown defender composition makes a marginal attack too uncertain');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    const origin = [5, 5];
+    const target = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))[0];
+    const gate = [origin[0] - target[0], origin[1] - target[1]];
+    state.board[origin[0]][origin[1]] = [{ id: 'castle-hunter', player: 1, type: 'p',
+        contents: Array.from({ length: 4 }, (_, index) => ({ id: `hunter-pawn-${index}`, type: 'p' })) }];
+    const tower = { id: 'hostile-castle', player: 2, type: 'r',
+        contents: [{ id: 'hostile-tower', type: 'r', castleId: 'hostile-castle', gate }] };
+    state.board[target[0]][target[1]] = [tower];
+    state.visibility = Array.from({ length: 12 }, () => Array(12).fill(true));
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    state.missions.missions = [{ kind: 'capture-castle', status: 'active',
+        targetPlayer: 2, castleId: 'hostile-castle', square: target }];
+    assert(bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A visible hostile castle with the named ID remains a capture goal');
+    tower.player = 1;
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A captured castle stops attracting redundant attackers');
+    tower.player = 2;
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A castle mission stops when its named opponent becomes an ally');
+    state.diplomacy = [{ players: [0, 1], status: 'war' }];
+    state.board[target[0]][target[1]] = [];
+    state.visibility[target[0]][target[1]] = false;
+    assert(bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A fogged castle target is pursued only at its recorded mission location');
+}
+{
+    const state = fixture();
+    const candidate = (player, count) => ({
+        player, pieceId: `side-${player}`,
+        contents: Array.from({ length: count }, (_, i) => ({
+            id: `${player}-${i}`, player, type: 'p'
+        }))
+    });
+    const battle = (ownCount, enemyCount, ownType = 'p') => {
+        const own = candidate(1, ownCount);
+        const enemy = candidate(2, enemyCount);
+        if (ownType !== 'p') own.contents[0].type = ownType;
+        state.board[3][3] = [{ ...own, id: own.pieceId, type: 'p', inspectable: true }];
+        state.board[3][4] = [{ ...enemy, id: enemy.pieceId, type: 'p', inspectable: true }];
+        state.biomes[3][4] = 'forest';
+        return { targetSquare: [3, 4], candidates: [
+            { ...own, to: [3, 4] },
+            { ...enemy, to: [3, 4], isStationary: true }
+        ] };
+    };
+    const closeBattle = battle(2, 2);
+    assert(bots.useBattleCard(state, closeBattle), 'A ward is useful in a close battle');
+    assert(bots.useBattleCard(state, closeBattle, 'inspiring-speech'),
         'Inspiring Speech is useful in a close battle');
-    const overwhelming = { candidates: [candidate(1, 8), candidate(2, 1, 0.25)] };
+    const overwhelming = battle(8, 1);
     assert(!bots.useBattleCard(state, overwhelming),
         'A ward is saved when odds are already capped despite proportional size advantage');
     assert(!bots.useBattleCard(state, overwhelming, 'inspiring-speech'),
         'Inspiring Speech is saved when odds are already capped despite proportional size advantage');
-    const protectedBattle = { candidates: [candidate(1, 2), candidate(2, 4, 0.25)] };
-    protectedBattle.candidates[0].contents[0].type = 'k';
+    const protectedBattle = battle(2, 4, 'k');
     assert(bots.useBattleCard(state, protectedBattle), 'A ward can protect a royal in an unfavorable battle');
-    close.candidates[1].terrainBonus = 0;
-    assert(!bots.useBattleCard(state, close), 'A spent terrain bonus cannot justify another card');
+    state.biomes[3][4] = 'plains';
+    assert(!bots.useBattleCard(state, closeBattle), 'A spent terrain bonus cannot justify another card');
+
+    state.board[3][4][0].inspectable = false;
+    state.board[3][4][0].contents = [{ id: 'unknown:enemy', player: 2, type: '?' }];
+    state.biomes[3][4] = 'hill';
+    const concealedBattle = battle(2, 1);
+    state.board[3][4][0].inspectable = false;
+    state.board[3][4][0].contents = [{ id: 'unknown:enemy', player: 2, type: '?' }];
+    const hiddenResult = bots.useBattleCard(state, concealedBattle);
+    concealedBattle.candidates[1].contents = Array.from({ length: 8 }, (_, index) => ({
+        id: `secret-${index}`, player: 2, type: 'q'
+    }));
+    concealedBattle.candidates[1].terrainBonus = 0;
+    assert.equal(bots.useBattleCard(state, concealedBattle), hiddenResult,
+        'Battle-card choices are invariant to hidden enemy composition and hill-defense state');
 }
 {
     const state = fixture();
@@ -313,6 +875,26 @@ const view = fixture();
 {
     const state = fixture();
     state.board = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
+    const origin = [4, 4];
+    const target = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(4, 4, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context))[0];
+    state.board[origin[0]][origin[1]] = [{ id: 'attacker', player: 1, type: 'p',
+        contents: [{ id: 'experienced-pawn', type: 'p', experience: 1 }] }];
+    state.board[target[0]][target[1]] = [{ id: 'target', player: 2, type: 'p',
+        contents: [{ id: 'target-pawn', type: 'p' }] }];
+    state.missions.missions = [{ kind: 'attack-player', status: 'active', targetPlayer: 2, points: 3 }];
+    const ordinaryAttack = bots.plan(state).find(order => order.pieceId === 'attacker');
+    assert.deepEqual(Array.from(ordinaryAttack.to), Array.from(target),
+        'Without Powerful, a minimally favorable mission attack remains acceptable');
+    state.objectives = [{ kind: 'army', points: 12, completed: false }];
+    assert(!bots.plan(state).some(order => order.pieceId === 'attacker' &&
+        order.to[0] === target[0] && order.to[1] === target[1]),
+        'A high-value Powerful objective makes the bot avoid a marginal voluntary battle');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
     state.round = 1;
     state.objectives = [];
     const firstArmySquare = [4, 4], secondArmySquare = [4, 6];
@@ -352,6 +934,42 @@ const view = fixture();
         .map(square => Array.from(square)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     assert.equal(JSON.stringify(destinations), JSON.stringify(expectedTargets),
         'The armies split across the two viable mission targets instead of doubling up');
+
+    state.missions.missions = [];
+    const tower = (square, entrance, id) => ({
+        id, player: 2, type: 'r', contents: [{
+            id: `${id}-unit`, type: 'r', castleId: id,
+            gate: [entrance[0] - square[0], entrance[1] - square[1]]
+        }]
+    });
+    addPiece(firstTarget, tower(firstTarget, firstArmySquare, 'castle-a'));
+    addPiece(secondTarget, tower(secondTarget, secondArmySquare, 'castle-b'));
+    const genericOrders = bots.plan(state).filter(order => ['army-a', 'army-b'].includes(order.pieceId));
+    assert.equal(genericOrders.length, 2, 'Generic castle goals remain available without missions');
+    assert.deepEqual(Array.from(genericOrders.find(order => order.pieceId === 'army-a').to), firstTarget);
+    assert.deepEqual(Array.from(genericOrders.find(order => order.pieceId === 'army-b').to), secondTarget);
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
+    state.board[4][4] = [{ id: 'castle-seeker', player: 1, type: 'p',
+        contents: [{ id: 'castle-seeker-pawn', type: 'p' }] }];
+    state.board[4][3] = [{ id: 'lower-player-castle', player: 3, type: 'r',
+        contents: [{ id: 'lower-player-tower', type: 'r', castleId: 'lower-player',
+            gate: [0, 1] }] }];
+    state.board[4][5] = [{ id: 'objective-castle', player: 2, type: 'r',
+        contents: [{ id: 'objective-tower', type: 'r', castleId: 'objective',
+            gate: [0, -1] }] }];
+    const selectedCastle = () => bots.plan(state).find(order =>
+        order.pieceId === 'castle-seeker')?.to.join(':');
+    assert.equal(selectedCastle(), '4:3',
+        'Equal ordinary castle goals use the stable destination tie-break');
+    state.objectives = [{ kind: 'homewrecker', targetPlayer: 2, points: 10, completed: true }];
+    assert.equal(selectedCastle(), '4:3',
+        'A completed Homewrecker no longer boosts a generic castle goal');
+    state.objectives[0].completed = false;
+    assert.equal(selectedCastle(), '4:5',
+        'An active Homewrecker intentionally prioritizes its target player castle');
 }
 let plan = bots.plan(view);
 assert.equal(plan.length, 1);
@@ -396,8 +1014,9 @@ view.missions.missions = [{ kind: 'hold-province', status: 'active',
 assert(!bots.plan(view).some(order => order.pieceId === 'mobile'),
     'A unit remains in a province while completing its hold mission');
 view.missions.missions = [{ kind: 'raid-count', status: 'active',
-    square: [2, 2], province: 0, targetPlayer: 2 }];
+    square: [2, 2], province: 0, targetPlayer: 2, resourceType: 'wood' }];
 view.provinceOwners[0] = 2;
+view.resourceSites = [{ province: 0, type: 'wood', square: [2, 2] }];
 assert(!bots.plan(view).some(order => order.pieceId === 'mobile'),
     'A raiding unit stays on the mission resource site');
 view.provinceOwners[0] = 1;
@@ -430,41 +1049,46 @@ assert.equal(bots.wantsAlliance(view, 3), true);
     state.objectives = [{ kind: 'bounty', points: 2, completed: false }];
     state.missions = { expiresRound: 3, missions: [kill] };
     assert.equal(bots.captureFate(state, royal), 'execute',
-        'An expiring higher-value kill can outweigh a new Bounty capture');
+        'An expiring kill can outweigh a lower-value Bounty');
     state.objectives[0].points = 4;
     assert.equal(bots.captureFate(state, royal), 'keep',
-        'A more valuable Bounty can outweigh the expiring kill');
+        'A higher-value Bounty can preserve the new captive');
     state.objectives[0].points = 2;
     state.missions.expiresRound = 10;
     assert.equal(bots.captureFate(state, royal), 'keep',
-        'A kill can follow Bounty scoring when enough rounds remain');
+        'A Bounty preserves the captive when the kill mission can wait');
     state.missions.expiresRound = 9;
     assert.equal(bots.captureFate(state, royal), 'execute',
-        'The capture round and Bounty scoring round both count against the kill deadline');
+        'An expiring kill can outweigh Bounty when both cannot be earned');
     state.missions.missions.push({ kind: 'fallback', status: 'active' });
     assert.equal(bots.captureFate(state, royal), 'keep',
-        'A carryover kill can follow Bounty scoring');
+        'A carryover kill also preserves the Bounty captive');
 
     state.missions = { expiresRound: 3, missions: [kill] };
     state.board[1][1][0].contents.push({ ...royal, player: 1, originalPlayer: 2,
         prisonerOf: 1, prisonerSinceRound: 0 });
     assert(bots.plan(state).some(order => order.unitId === royal.id &&
-        order.prisonerAction === 'execute'), 'An expiring kill can outweigh an existing Bounty hold');
+        order.prisonerAction === 'execute'),
+    'An expiring kill can outweigh Bounty for an existing captive');
     state.round = 8;
     state.missions.expiresRound = 9;
     assert(!bots.plan(state).some(order => order.unitId === royal.id && order.prisonerAction),
-        'A nearly completed Bounty can score before an expiring kill');
+        'A nearly completed Bounty can score before the kill expires');
     state.missions.expiresRound = 8;
     assert(bots.plan(state).some(order => order.unitId === royal.id &&
         order.prisonerAction === 'execute'),
-    'A kill expiring on the Bounty scoring round cannot follow the hold');
+    'A kill can outweigh Bounty when both expire on the same round');
     state.missions = { expiresRound: 3, missions: [{
         kind: 'release-prisoner', status: 'active', targetPlayer: 2,
         targetUnit: { id: royal.id }, points: 3
     }] };
     state.round = 1;
     assert(bots.plan(state).some(order => order.unitId === royal.id &&
-        order.prisonerAction === 'release'), 'An expiring release also competes with Bounty');
+        order.prisonerAction === 'release'),
+    'An expiring release mission can outweigh Bounty');
+    state.objectives[0].completed = true;
+    assert(bots.plan(state).some(order => order.unitId === royal.id &&
+        order.prisonerAction === 'release'), 'An active release mission explicitly releases after Bounty scores');
     state.missions.missions = [kill];
     delete state.board[1][1][0].contents.at(-1).prisonerSinceRound;
     assert(bots.plan(state).some(order => order.unitId === royal.id &&
@@ -473,6 +1097,30 @@ assert.equal(bots.wantsAlliance(view, 3), true);
         targetUnit: { id: royal.id }, points: 3 }];
     assert.equal(bots.captureFate(state, royal), 'keep',
         'An untriggered capture mission still requires retaining the royal');
+    state.objectives = [{ kind: 'executioner', points: 12, completed: false }];
+    state.missions.expiresRound = 12;
+    state.missions.missions = [kill, {
+        kind: 'hold-prisoner', status: 'active', targetPlayer: 2,
+        targetUnit: { id: royal.id }, points: 12
+    }];
+    assert(!bots.plan(state).some(order => order.unitId === royal.id && order.prisonerAction),
+        'A high-value feasible hold mission outweighs Executioner and a kill mission');
+    state.missions.missions = [kill, {
+        kind: 'capture-unit', status: 'active', targetPlayer: 2,
+        targetUnit: { id: royal.id }, points: 20
+    }];
+    assert.equal(bots.captureFate(state, royal), 'keep',
+        'A matching capture mission can outweigh Executioner and a kill mission');
+    state.missions.missions = [{
+        kind: 'kill-unit', status: 'active', targetPlayer: 3,
+        targetUnit: { id: royal.id }, points: 12
+    }];
+    state.objectives = [{ kind: 'executioner', points: 12, completed: false }];
+    assert(bots.captureFate(state, { ...royal, originalPlayer: 2 }) === 'execute',
+        'A stale kill mission naming the wrong owner does not veto an eligible execution');
+    state.objectives[0].completed = true;
+    assert.equal(bots.captureFate(state, { ...royal, originalPlayer: 2 }), 'keep',
+        'A completed Executioner lead adds no unearned execution incentive');
 }
 {
     const state = fixture();
@@ -487,6 +1135,20 @@ assert.equal(bots.wantsAlliance(view, 3), true);
     assert(!bots.wantsAlliance(state, 2), 'Retreating prisoners also prevent a damaging alliance');
     state.objectives = [{ kind: 'homewrecker', targetPlayer: 2, completed: true }];
     assert(bots.wantsAlliance(state, 2), 'A completed Homewrecker goal does not require continued war');
+    for (const kind of ['attack-player', 'attack-unit', 'capture-unit', 'raid']) {
+        state.missions.missions = [{ kind, status: 'active', targetPlayer: 2, triggered: false }];
+        assert(!bots.wantsAlliance(state, 2), `An unfulfilled ${kind} mission blocks an alliance`);
+        state.missions.missions[0].triggered = true;
+        assert(bots.wantsAlliance(state, 2), `A triggered ${kind} mission no longer blocks an alliance`);
+    }
+    state.missions.missions = [{ kind: 'hold-prisoner', status: 'active', targetPlayer: 2, triggered: true }];
+    assert(!bots.wantsAlliance(state, 2), 'A continuing prisoner hold still blocks an alliance');
+    state.missions.missions = [{ kind: 'release-prisoner', status: 'active',
+        targetPlayer: 2, targetUnit: { id: 'enemy-king' } }];
+    state.board[1][1][0].contents.push({ id: 'enemy-king', type: 'k', prisonerOf: 1, originalPlayer: 2 });
+    assert(!bots.wantsAlliance(state, 2), 'An alliance must not bypass an unscored manual release');
+    state.missions.missions[0].triggered = true;
+    assert(bots.wantsAlliance(state, 2), 'A recorded release no longer blocks an alliance');
 }
 {
     const state = fixture();
@@ -549,6 +1211,22 @@ assert.equal(bots.acceptsTrade(view, { give: { wood: 1 }, receive: { food: 1 } }
     'Bots reject an equal-sized trade that worsens a shortage');
 assert.equal(bots.acceptsTrade(view, { give: { wood: 99 }, receive: { food: 2 } }), false,
     'Bots decline offers they cannot afford');
+view.resources[0] = { food: 0, wood: 10, gold: 9 };
+assert(!bots.acceptsTrade(view, { give: { food: 8 }, receive: { wood: 10 } }),
+    'Bots account for diminishing returns on large trades');
+view.objectives = [{ kind: 'richest' }];
+assert(!bots.acceptsTrade(view, { give: { food: 5 }, receive: { gold: 1 } }),
+    'Trades preserve the gold reserved for Richest');
+assert(bots.acceptsTrade(view, { give: { gold: 1 }, receive: { wood: 1 } }),
+    'Trades may increase a Richest gold reserve');
+view.objectives = [{ kind: 'richest' }];
+view.resources[0].gold = 10;
+assert(!bots.purchaseAllowed(view, { gold: 1 }, 'lucky'),
+    'Richest preserves its 10-gold reserve instead of spending below it');
+view.resources[0].gold = 12;
+assert(bots.purchaseAllowed(view, { gold: 2 }, 'lucky'),
+    'A purchase may spend gold above the Richest reserve');
+view.objectives = [];
 view.resources[0] = { food: 5, wood: 1, metal: 5, stone: 3, horse: 3, gold: 3 };
 let proposal = bots.tradeProposal(view);
 assert.equal(proposal.give.food, 1);
@@ -570,17 +1248,45 @@ assert(bots.acceptsTrade(view, { give: { food: 1 }, receive: { wood: 1 } }),
     'Bots accept a food-improving trade even when they cannot yet meet their full reserve');
 assert(bots.purchaseAllowed(view, { gold: 1 }, 'horse'),
     'A food shortage does not forbid purchases that spend no food');
+{
+    const state = fixture();
+    state.objectives = [{ kind: 'army', points: 8, completed: false }];
+    state.resources[0] = { food: 3, gold: 4, stone: 2 };
+    state.provinceFood = [3, 2, ...Array(14).fill(null)];
+    state.provinceFoodOwners = [1, 1, ...Array(14).fill(null)];
+    assert.equal(bots.purchaseAllowed(state, { food: 2, gold: 1, stone: 1 }, 'pawn-spear'), false,
+        'Powerful recruitment cannot spend Food reserved for two vulnerable province refills');
+    state.resources[0].food = 4;
+    assert(bots.purchaseAllowed(state, { food: 2, gold: 1, stone: 1 }, 'pawn-spear'),
+        'Recruitment is affordable when it leaves all currently reserved province-refill Food');
+    assert.equal(bots.purchaseAllowed(state, { food: 2, gold: 1, stone: 1 }, 'pawn-spear',
+        { food: 1 }), false,
+    'Recruitment also preserves the Food budget for a planned new siege');
+    state.resources[0].food = 5;
+    assert(bots.purchaseAllowed(state, { food: 2, gold: 1, stone: 1 }, 'pawn-spear',
+        { food: 1 }),
+    'A recruit is affordable once both province-refill and siege Food reserves remain intact');
+}
 view.provinceFoodOwners[1] = null;
 view.resources[0].food = 3;
 view.provinceFood[0] = 4;
 view.resources[0].gold = 5;
+view.provinceCells = Array(12 * 12).fill(0);
+view.board[2][2] = [{ id: 'builder-target-stack', player: 1, type: 'r',
+    contents: [{ id: 'builder-target', type: 'r', castleId: 'builder-target' }] }];
+view.provinceResources = [[
+    { type: 'food', productionUpgraded: true },
+    { type: 'wood', productionUpgraded: true },
+    { type: 'stone', productionUpgraded: false }
+]];
+view.builderProgress = { castles: ['tower', 'previous-castle'], resources: ['0:0', '0:1'] };
 view.objectives = [{ kind: 'richest', points: 2 }, { kind: 'builder', points: 5, completed: false }];
-assert(bots.purchaseAllowed(view, { gold: 1 }, 'castle'),
+assert(bots.purchaseAllowed(view, { gold: 1 }, 'castle', {}, 'builder-target'),
     'A higher-value Builder objective can justify spending gold despite Richest');
 assert(!bots.purchaseAllowed(view, { gold: 1 }, 'lucky'),
     'Richest still reserves gold against unrelated purchases');
 view.objectives = [{ kind: 'richest', points: 5 }, { kind: 'builder', points: 2, completed: false }];
-assert(!bots.purchaseAllowed(view, { gold: 1 }, 'castle'),
+assert(!bots.purchaseAllowed(view, { gold: 1 }, 'castle', {}, 'builder-target'),
     'A higher-value Richest objective takes priority over Builder');
 view.objectives = [{ kind: 'richest', points: 2 }, { kind: 'army', points: 6, completed: false }];
 assert(bots.purchaseAllowed(view, { gold: 1 }, 'pawn-spear'),
@@ -622,7 +1328,86 @@ view.objectives = [];
 view.provinceFood[0] = null;
 view.provinceFoodOwners[0] = null;
 view.resources[0] = { food: 5, wood: 5 };
-
+{
+    const state = fixture();
+    state.board[1][2] = [{ id: 'enemy-castle', player: 2, type: 'r',
+        contents: [{ id: 'enemy-tower', type: 'r' }] }];
+    const siegePlan = [{ pieceId: 'castle', from: [1, 1], to: [1, 2],
+        contents: state.board[1][1][0].contents }];
+    assert.equal(JSON.stringify(bots.planResourceReserve(state, siegePlan)),
+        JSON.stringify({ food: 1, wood: 1 }),
+        'The economy reserves the one-time Food and Wood cost of a planned siege');
+    assert.equal(JSON.stringify(bots.planResourceReserve(state, [...siegePlan, ...siegePlan])),
+        JSON.stringify({ food: 1, wood: 1 }),
+        'Duplicate moves toward one Tower reserve siege resources only once');
+    state.sieges = [{ towerSquare: [1, 2] }];
+    assert.equal(JSON.stringify(bots.planResourceReserve(state, siegePlan)),
+        JSON.stringify({ food: 0, wood: 0 }),
+        'Joining an existing siege does not reserve a second startup cost');
+    state.sieges = [];
+    assert.equal(JSON.stringify(bots.planResourceReserve(state,
+        [{ ...siegePlan[0], isUnmerge: true }])), JSON.stringify({ food: 0, wood: 0 }),
+    'Splits do not reserve resources for an invalid castle assault');
+    state.resources[0] = { food: 2, wood: 2, gold: 5 };
+    assert.equal(bots.purchaseAllowed(state, { food: 2, wood: 2 }, 'castle',
+        { food: 1, wood: 1 }), false,
+    'Purchases cannot consume resources already budgeted for a planned siege');
+    state.resources[0] = { food: 3, wood: 3, gold: 5 };
+    assert.equal(bots.purchaseAllowed(state, { food: 2, wood: 2 }, 'castle',
+        { food: 1, wood: 1 }), true,
+    'Purchases remain possible when they leave the complete siege budget intact');
+}
+{
+    const state = fixture();
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, false];
+    state.resources = [
+        { food: 1, wood: 1 },
+        { food: 4, wood: 3, gold: 2 },
+        { food: 10, wood: 0, gold: 0 },
+        null
+    ];
+    assert.equal(bots.burglarTarget(state), 3,
+        'Burglar selects the active hostile with the largest publicly visible stockpile');
+    state.resources[2] = null;
+    assert.equal(bots.burglarTarget(state), 2,
+        'Burglar can still select a visible-stock target when another opponent is hidden');
+    state.resources[1] = null;
+    assert.equal(bots.burglarTarget(state), null,
+        'Burglar is saved when no opponent stockpile is publicly visible');
+    state.resources[1] = { food: 4, wood: 3, gold: 2 };
+    state.resources[2] = { food: 10, wood: 0, gold: 0 };
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert.equal(bots.burglarTarget(state), 3,
+        'Burglar does not target an allied stockpile');
+    assert.equal(bots.stealResourceTarget(state), null,
+        'Global theft is saved while allied players would be affected');
+    state.diplomacy = [{ players: [0, 2], status: 'war' }];
+    state.resources[2] = null;
+    assert.equal(bots.stealResourceTarget(state), null,
+        'Global theft is saved when any affected opponent has hidden resources');
+    state.resources[2] = { food: 10, wood: 0, gold: 0 };
+    assert.equal(bots.stealResourceTarget(state), 'food',
+        'Global theft targets the resource with the strongest observed return');
+    state.objectives = [{ kind: 'pacifist', attackedPlayer: false }];
+    assert.equal(bots.stealResourceTarget(state), null,
+        'Pacifists never use a global hostile card');
+    state.objectives = [];
+    state.missions.missions = [{ kind: 'no-attack-player', status: 'active', targetPlayer: 2 }];
+    assert.equal(bots.stealResourceTarget(state), null,
+        'Global hostile cards respect a no-attack constraint on any affected player');
+}
+{
+    const state = fixture();
+    const bishop = { id: 'veil-bishop', type: 'b' };
+    state.board[1][1][0].contents.push(bishop);
+    bishop.invisibleUntilRound = 20;
+    assert.equal(bots.bishopVeilTarget(state), null,
+        'Bishop Veil is saved when its duration would be shorter than current concealment');
+    bishop.invisibleUntilRound = state.round + 4;
+    assert.equal(bots.bishopVeilTarget(state), bishop.id,
+        'Bishop Veil refreshes a stack only when it extends concealment');
+}
 view.board[2][2] = [];
 view.board[1][4] = [mobile];
 view.sieges = [{ id: 'siege', towerSquare: [1, 5], towerTimer: 4,
@@ -652,9 +1437,20 @@ assert(!bots.plan(view).some(order => order.pieceId === 'mobile' && !order.priso
     'A transitioning stack cannot issue even a siege cancellation');
 delete mobile.contents[0].riverTransit;
 view.immobilized = false;
+view.sieges[0].attackers[0].timer = 0;
+view.resources[0] = { food: 0, wood: 0 };
+const missionCancellation = bots.plan(view).find(order => order.pieceId === 'mobile');
+assert(missionCancellation?.siegeCancel &&
+    missionCancellation.from.join(':') === missionCancellation.to.join(':') &&
+    !missionCancellation.siegeAssault,
+    'A cancellation mission chooses the legal leave action over a ready assault without siege resources');
 view.missions.missions = [{ kind: 'protect-unit', status: 'active', targetUnit: { id: 'pawn2' } }];
 assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCancel),
     'A protected unit leaves an existing siege rather than attacking');
+view.missions.missions = [{ kind: 'no-siege-castle', status: 'active',
+    square: [1, 5], castleId: 'rebel-tower' }];
+assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCancel),
+    'An existing siege is canceled when a no-siege mission targets its castle');
 
 {
     const state = fixture();
@@ -709,7 +1505,8 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.provinceOwners[1] = 2;
     state.objectives = [{ kind: 'pacifist', attackedPlayer: false }];
     state.missions.missions = [{ kind: 'raid-count', status: 'active', targetPlayer: 2,
-        square: [2, 4], province: 1, required: 4 }];
+        square: [2, 4], province: 1, resourceType: 'wood', required: 4 }];
+    state.resourceSites = [{ province: 1, type: 'wood', square: [2, 4] }];
     assert(bots.plan(state).some(order => order.pieceId === 'raider' && order.to[1] > 2),
         'A pacifist can raid an unoccupied hostile resource site without attacking');
 }
@@ -721,16 +1518,157 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.resourceSites = [{ type: 'gold', province: 1, square: [2, 4] }];
     state.resources[0].gold = 0;
     state.objectives = [{ kind: 'richest' }];
+    state.activePlayers = [true, true, false, false];
+    state.eliminated = [false, false, true, true];
+    state.scores = [10, 10, 0, 0];
+    assert.equal(bots.richestGoldSiteFactor(state), 1,
+        'A low gold reserve and tied public scores retain full gold-site urgency');
+    state.scores[0] = 22;
+    assert.equal(bots.richestGoldSiteFactor(state), 1,
+        'Leading the public score does not add urgency to an already valued gold objective');
+    state.scores[0] = 10;
+    state.resources[0].gold = 10;
+    assert.equal(bots.richestGoldSiteFactor(state), 0.5,
+        'Gold-site investment tapers at the existing 10-Gold purchase reserve');
+    state.scores[1] = 22;
+    assert.equal(bots.richestGoldSiteFactor(state), 0.75,
+        'A public-score deficit to an active leader restores urgency without enemy stocks');
+    state.resources[0].gold = 20;
+    assert.equal(bots.richestGoldSiteFactor(state), 0.375,
+        'A large reserve still tapers Richest investment, even when behind on public score');
+    state.resources[1] = null;
+    assert.equal(bots.richestGoldSiteFactor(state), 0.375,
+        'The heuristic is unchanged when hidden opponent stockpiles are unavailable');
+    state.resources[0].gold = 0;
+    state.provinceResources = [null, [{ type: 'gold', productionChance: 50 }]];
+    assert.equal(bots.goldSiteYield(state, state.resourceSites[0]), 0.5,
+        'Gold-site value reflects its public production probability');
+    state.provinceResources[1][0].productionUpgraded = true;
+    assert.equal(bots.goldSiteYield(state, state.resourceSites[0]), 1,
+        'An upgraded gold site values its doubled production');
+    state.resourceProductionInterval = 4;
+    assert.equal(bots.goldSiteYield(state, state.resourceSites[0]), 0.25,
+        'Gold-site value discounts production checks spaced four rounds apart');
+    state.resourceProductionInterval = 1;
     const move = bots.plan(state).find(order => order.pieceId === 'horse-army');
     assert(move && move.to[1] > 2, 'A horse seeks an unowned gold site for Richest');
     state.board[2][2] = [];
     state.board[2][4] = [{ id: 'horse-army', player: 1, type: 'n',
         contents: [{ id: 'horse', type: 'n' }] }];
+    state.scores[1] = 10;
     assert(!bots.plan(state).some(order => order.pieceId === 'horse-army'),
-        'The raider remains on a needed resource site to collect production');
+        'The raider remains on a productive gold site while reserves are low');
     state.resources[0].gold = 8;
     assert(!bots.plan(state).some(order => order.pieceId === 'horse-army'),
-        'An active Richest objective keeps a raider on a gold site despite a current surplus');
+        'A moderate gold reserve does not outweigh continuing productive collection');
+    state.resources[0].gold = 20;
+    state.board[2][3] = [{ id: 'public-leader-threat', player: 2, type: 'p',
+        contents: [{ id: 'leader-pawn', type: 'p' }] }];
+    state.missions.missions = [{ kind: 'hold-nearby', status: 'active',
+        targetUnit: { id: 'horse' }, square: [2, 3], required: 1 }];
+    assert(bots.plan(state).some(order => order.pieceId === 'horse-army'),
+        'A full gold reserve releases a raider to address a competing goal');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[2][2] = [{ id: 'gold-province-attacker', player: 1, type: 'p',
+        contents: [{ id: 'gold-province-pawn', type: 'p' }] }];
+    state.board[1][5] = [{ id: 'gold-province-castle', player: 2, type: 'r',
+        contents: [{ id: 'gold-province-tower', type: 'r', castleId: 'gold-castle',
+            gate: [0, -1] }] }];
+    state.provinceOwners[1] = 2;
+    state.resourceSites = [{ type: 'gold', province: 1, square: [2, 4] }];
+    state.provinceResources = [null, [{ type: 'gold', productionChance: 100 }]];
+    state.biomes[2][4] = 'mountain';
+    state.resources[0].gold = 8;
+    state.objectives = [{ kind: 'richest', points: 8, completed: false }];
+    state.activePlayers = [true, true, false, false];
+    state.eliminated = [false, false, true, true];
+    state.scores = [10, 10, 0, 0];
+    const plan = bots.plan(state);
+    assert(plan.goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0' &&
+        assignment.square.join(':') === '1:5'),
+    'Richest also values an accessible hostile Castle controlling a productive gold site');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [{ id: 'contested-castle-a', player: 2, type: 'r',
+        contents: [{ id: 'contested-tower-a', type: 'r', castleId: 'contested-a',
+            gate: [0, -1] }] }];
+    state.board[2][5] = [{ id: 'contested-castle-b', player: 2, type: 'r',
+        contents: [{ id: 'contested-tower-b', type: 'r', castleId: 'contested-b',
+            gate: [0, -1] }] }];
+    state.board[4][5] = [{ id: 'open-castle', player: 2, type: 'r',
+        contents: [{ id: 'open-tower', type: 'r', castleId: 'open-castle',
+            gate: [0, -1] }] }];
+    state.board[2][2] = [{ id: 'expansion-army', player: 1, type: 'p',
+        contents: [{ id: 'expansion-pawn', type: 'p' }] }];
+    state.provinceOwners[1] = 2;
+    state.provinceOwners[5] = 2;
+    state.objectives = [{ kind: 'expansionist', points: 8, completed: false }];
+    const expansionPlan = bots.plan(state);
+    assert.equal(expansionPlan.goalAssignments[0]?.square.join(':'), '4:5',
+        'Expansionist favors a province that can be secured with one castle capture');
+    state.board[4][5] = [];
+    state.board[2][5] = [{ id: 'allied-castle', player: 3, type: 'r',
+        contents: [{ id: 'allied-tower', type: 'r', castleId: 'allied-castle',
+            gate: [0, -1] }] }];
+    state.diplomacy = [{ players: [0, 2], status: 'allied' }];
+    const blockedChoice = bots.plan(state).goalAssignments.find(assignment =>
+        assignment.assignmentKey === 'objective:0');
+    assert(!blockedChoice,
+        'Expansionist ignores a province where an allied Tower blocks control');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[2][2] = [{ id: 'blocked-gold-raider', player: 1, type: 'n',
+        contents: [{ id: 'blocked-gold-horse', type: 'n' }] }];
+    state.resourceSites = [{ type: 'gold', province: 1, square: [2, 4] }];
+    state.objectives = [{ kind: 'richest', points: 8, completed: false }];
+    for (const [row, column] of Array.from(vm.runInContext(
+        'getTerritoryNeighbors(2, 4, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))) {
+        state.biomes[row][column] = 'mountain';
+    }
+    assert(!bots.plan(state).some(order => order.pieceId === 'blocked-gold-raider'),
+        'Richest does not send an army toward an inaccessible gold site');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[2][2] = [{ id: 'unsafe-gold-raider', player: 1, type: 'n',
+        contents: [{ id: 'unsafe-gold-horse', type: 'n' }] }];
+    state.board[2][4] = [{ id: 'visible-gold-guard', player: 2, type: 'p',
+        contents: Array.from({ length: 20 }, (_, index) => ({
+            id: `visible-gold-guard-${index}`, type: 'p'
+        })) }];
+    state.resourceSites = [{ type: 'gold', province: 1, square: [2, 4] }];
+    state.objectives = [{ kind: 'richest', points: 8, completed: false }];
+    const unsafePlan = bots.plan(state);
+    assert(!unsafePlan.some(order => order.pieceId === 'unsafe-gold-raider' &&
+        order.to.join(':') === '2:4'),
+    'Richest does not attack a visibly guarded gold site merely for production');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[2][2] = [{ id: 'horse-army', player: 1, type: 'n',
+        contents: [{ id: 'horse', type: 'n' }] }];
+    state.resourceSites = [{ type: 'gold', province: 1, square: [2, 4] }];
+    state.provinceOwners[1] = 2;
+    state.diplomacy[0].status = 'allied';
+    assert(!bots.plan(state).some(order => order.pieceId === 'horse-army'),
+        'An allied resource site is not a raiding destination');
+    state.provinceOwners[1] = null;
+    assert(bots.plan(state).some(order => order.pieceId === 'horse-army' && order.to[1] > 2),
+        'An accessible unowned resource site can be reached by an eligible raider');
 }
 {
     const state = fixture();
@@ -770,6 +1708,37 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
         order.to[0] === 5 && order.to[1] === 6),
     'Executioner bots do not hunt rebels, whose units cannot be executed');
+    state.board[5][6][0].player = 2;
+    state.activePlayers = [true, false, true, false];
+    state.eliminated = [false, true, false, true];
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner does not pursue a target whose player is inactive or eliminated');
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner does not pursue an allied player');
+    state.diplomacy = [{ players: [0, 1], status: 'war' }];
+    state.objectives.push({ kind: 'pacifist', completed: true, attackedPlayer: false });
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner does not direct a Pacifist bot into a voluntary enemy battle');
+    state.objectives = [{ kind: 'executioner', points: 6, completed: true }];
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'A currently scored Executioner lead does not receive unearned target priority');
+    state.objectives = [{ kind: 'executioner', points: 6, completed: false }];
+    state.board[5][6][0].inspectable = false;
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner does not infer a capturable combatant from concealed contents');
+    state.board[5][6][0].inspectable = true;
+    state.board[5][6][0].contents[0].prisonerOf = 2;
+    assert(!bots.plan(state).some(order => order.pieceId === 'hunter' &&
+        order.to[0] === 5 && order.to[1] === 6),
+    'Executioner does not pursue a prisoner-only enemy stack with no capturable combatant');
 }
 {
     const state = fixture();
@@ -785,6 +1754,15 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     const order = bots.plan(state).find(entry => entry.pieceId === 'homewrecker-army');
     assert(order && order.to[0] === 4 && order.to[1] === 5,
         'Homewrecker bots prioritize the named opponent castle over opportunistic rebel castles');
+    state.objectives[0].completed = true;
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'A completed Homewrecker objective creates no redundant named-Castle assignment');
+    state.objectives[0].completed = false;
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'Homewrecker does not pursue a now-allied target');
 }
 {
     const state = fixture();
@@ -804,6 +1782,147 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     const order = bots.plan(state).find(entry => entry.pieceId === 'monopolist-army');
     assert(order && order.to[0] === 4 && order.to[1] === 5,
         'Monopolist bots target a castle in a province with an assigned resource site');
+    state.objectives = [{ kind: 'monopolist', resourceType: 'gold', points: 10 }];
+    const legacyOrder = bots.plan(state).find(entry => entry.pieceId === 'monopolist-army');
+    assert(legacyOrder && legacyOrder.to[0] === 4 && legacyOrder.to[1] === 5,
+        'Legacy singular-resource Monopolist objectives still value their site Castle');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'monopoly-raider', player: 1, type: 'p',
+        contents: [{ id: 'monopoly-pawn', type: 'p' }] }];
+    state.board[4][5] = [{ id: 'monopoly-tower', player: 2, type: 'r',
+        contents: [{ id: 'hostile-tower', type: 'r', castleId: 'hostile-tower', gate: [0, -1] }] }];
+    state.resourceSites = [
+        { type: 'gold', province: 5, square: [4, 4] },
+        { type: 'wood', province: 0, square: [0, 0] }
+    ];
+    state.provinceOwners[5] = 2;
+    state.objectives = [{ kind: 'monopolist', resourceTypes: ['gold', 'wood'], points: 12 }];
+    const plan = () => bots.plan(state);
+    const towardControl = () => plan().goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0' && assignment.square.join(':') === '4:5');
+    assert(towardControl(), 'An ordinary raider leaves production to pursue the hostile Tower controlling its site');
+    assert(plan().some(order => order.pieceId === 'monopoly-raider' &&
+        order.to.join(':') === '4:5' && !order.isUnmerge),
+    'The proposed Tower attack is a whole-stack siege, not an occupation of the site');
+    state.resourceSites[0].square = [5, 5];
+    state.resourceSites.push({ type: 'stone', province: 5, square: [4, 4] });
+    state.biomes[5][5] = 'mountain';
+    assert(towardControl(), 'An inaccessible site does not block control through its accessible Tower');
+    state.biomes[5][5] = 'plains';
+    state.resourceSites.pop();
+    state.resourceSites[0].square = [4, 4];
+    state.board[4][5][0].player = 0;
+    assert(towardControl(), 'A rebel Tower can also block control of an assigned site');
+    state.board[4][5][0].player = 2;
+    state.diplomacy[0].status = 'allied';
+    assert(!towardControl(), 'An allied Tower is not a legal Monopolist siege target');
+    state.diplomacy[0].status = 'war';
+    state.objectives.push({ kind: 'pacifist', attackedPlayer: false });
+    assert(!towardControl(), 'Pacifist prevents a voluntary siege of a player Tower');
+    state.objectives.pop();
+    state.board[5][4] = [{ id: 'allied-tower', player: 3, type: 'r',
+        contents: [{ id: 'allied-tower-unit', type: 'r', gate: [-1, 0] }] }];
+    state.diplomacy.push({ players: [0, 2], status: 'allied' });
+    assert(!towardControl(), 'Capturing a hostile Tower cannot establish control while an allied Tower remains');
+    state.board[5][4] = [];
+    state.resourceSites[0].type = 'stone';
+    assert(!towardControl(), 'A site that no longer has an assigned type does not create a control goal');
+    state.resourceSites[0].type = 'gold';
+    state.resourceSites[0].province = 6;
+    assert(!towardControl(), 'A site reassigned to another province does not value the old Tower');
+    state.resourceSites[0].province = 5;
+    const savedTower = state.board[4][5];
+    state.board[4][5] = [];
+    assert(!towardControl(), 'A Towerless province cannot become owned by occupying its site');
+    state.board[4][5] = savedTower;
+    state.provinceOwners[5] = 1;
+    assert(!towardControl(), 'A province already reported as owned does not receive a stale control goal');
+    state.provinceOwners[5] = 2;
+    state.objectives[0].completed = true;
+    assert(!towardControl(), 'A scored Monopolist objective does not pursue stale control goals');
+    state.objectives[0].completed = false;
+    state.resources[0].wood = 0;
+    assert(!towardControl(), 'A raider does not leave for an unaffordable siege');
+    state.resources[0].wood = 5;
+    state.board[4][4][0].contents[0].type = 'n';
+    assert(!towardControl(), 'A Horse alone cannot leave a raid to start a Tower siege');
+    state.board[4][4][0].contents[0].type = 'p';
+    state.missions.missions = [{ kind: 'no-siege-castle', status: 'active', castleId: 'hostile-tower' }];
+    assert(!towardControl(), 'A no-siege mission prevents the objective from displacing the raid');
+    state.missions.missions = [{ kind: 'raid-count', status: 'active', targetPlayer: 2,
+        resourceType: 'gold', province: 5, square: [4, 4], required: 4, points: 3 }];
+    assert(!towardControl(), 'A viable raid mission retains its assigned raider');
+    state.missions.missions = [];
+    state.immobilized = true;
+    assert(!towardControl(), 'Immobilization prevents the control order');
+    state.immobilized = false;
+    state.board[4][5][0].contents[0].gate = [0, 1];
+    for (const [row, column] of [[3, 5], [3, 6], [3, 7], [4, 6], [4, 7], [5, 5], [5, 6], [5, 7]]) {
+        state.biomes[row][column] = 'mountain';
+    }
+    assert(!towardControl(), 'An inaccessible Tower gate does not displace the raid');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][3] = [{ id: 'conquer-army', player: 1, type: 'p',
+        contents: [{ id: 'conquer-pawn', type: 'p' }] }];
+    state.board[4][0] = [];
+    state.board[4][5] = [{ id: 'named-castle', player: 2, type: 'r',
+        contents: [{ id: 'named-tower', type: 'r', castleId: 'named-castle', gate: [0, -1] }] }];
+    state.provinceCells = Array(12 * 12).fill(0);
+    state.provinceOwners[0] = 2;
+    state.objectives = [{ kind: 'conquer', castleId: 'named-castle',
+        castlePlayer: 2, points: 12, completed: false }];
+    const hasNamedGoal = () => bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0' && assignment.square.join(':') === '4:5');
+    assert(hasNamedGoal(), 'Conquer assigns movement toward its named hostile Castle');
+    assert(bots.plan(state).some(order => order.pieceId === 'conquer-army' &&
+        order.to.join(':') === '4:4'),
+    'Conquer proposes a legal gate-directed movement order toward its named Tower');
+
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert(!hasNamedGoal(), 'Conquer does not attack a now-allied target');
+    state.diplomacy = [{ players: [0, 1], status: 'war' }];
+    state.activePlayers = [true, false, true, false];
+    assert(!hasNamedGoal(), 'Conquer stops pursuing a publicly eliminated target player');
+    state.activePlayers = [true, true, true, false];
+    state.objectives[0].castleId = undefined;
+    assert(!hasNamedGoal(), 'A Conquer snapshot without a Castle ID does not target arbitrary Towers');
+    state.objectives[0].castleId = 'stale-castle';
+    assert(!hasNamedGoal(), 'A stale named Castle ID does not redirect Conquer to another Tower');
+    state.objectives[0].castleId = 'named-castle';
+    state.objectives[0].completed = true;
+    assert(!hasNamedGoal(), 'A completed Conquer objective creates no redundant named-Castle assignment');
+    state.objectives[0].completed = false;
+    state.board[4][5][0].player = 1;
+    assert(!hasNamedGoal(), 'Capturing the named Castle removes its hostile movement goal');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'safety-raider', player: 1, type: 'p',
+        contents: [{ id: 'safety-pawn', type: 'p' }] }];
+    state.board[4][5] = [{ id: 'safety-guard', player: 2, type: 'p',
+        contents: Array.from({ length: 20 }, (_, i) => ({ id: `safety-guard-${i}`, type: 'p' })) }];
+    state.board[4][6] = [{ id: 'safety-tower', player: 2, type: 'r',
+        contents: [{ id: 'safety-tower-unit', type: 'r', gate: [0, -1] }] }];
+    state.provinceCells = Array(144).fill(5);
+    state.resourceSites = [{ type: 'gold', province: 5, square: [4, 4] }];
+    state.provinceOwners[5] = 2;
+    state.objectives = [{ kind: 'monopolist', resourceTypes: ['gold', 'wood'], points: 12 }];
+    for (const [row, column] of [[3, 3], [3, 4], [3, 5], [4, 3], [5, 3], [5, 4], [5, 5]]) {
+        state.biomes[row][column] = 'mountain';
+    }
+    assert(!bots.plan(state).some(order => order.pieceId === 'safety-raider' &&
+        order.to.join(':') === '4:5'),
+    'Monopolist does not attack a visibly overwhelming army to reach a Tower');
 }
 {
     const state = fixture();
@@ -816,18 +1935,41 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.board[5][6] = [{ id: 'objective-target', player: 2, type: 'p', contents: [
         { id: 'named-target', type: 'q' }, { id: 'target-guard', type: 'p' }
     ] }];
-    state.objectives = [{ kind: 'death', targetPlayer: 2, unitId: 'named-target', points: 10 }];
+    state.objectives = [{ kind: 'death', targetPlayer: 2, unitId: 'named-target',
+        points: 10, completed: false }];
     assert(bots.plan(state).some(order => order.pieceId === 'objective-hunter' &&
         order.to[0] === 5 && order.to[1] === 6),
     'Death-objective bots pursue the visible named target');
-    state.objectives = [{ kind: 'protector', targetPlayer: 2, points: 10 }];
+    state.objectives[0].unitId = undefined;
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'A legacy Death snapshot without its named unit does not create a speculative target');
+    state.objectives[0].unitId = 'named-target';
+    state.activePlayers = [true, false, true, false];
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'A Death objective does not pursue a target whose player is publicly eliminated');
+    delete state.activePlayers;
+    state.objectives[0].completed = true;
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'A completed Death objective does not pursue a stale target');
+    state.objectives = [{ kind: 'protector', targetPlayer: 2, points: 10, completed: false }];
     assert(bots.plan(state).some(order => order.pieceId === 'objective-hunter' &&
         order.to[0] === 5 && order.to[1] === 6),
     'Legacy Protector objectives pursue the named player for elimination');
-    state.objectives = [{ kind: 'defeat', targetPlayer: 2, points: 10 }];
+    state.objectives[0].completed = true;
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'A completed Protector objective does not pursue a stale player target');
+    state.objectives = [{ kind: 'defeat', targetPlayer: 2, points: 10, completed: false }];
     assert(bots.plan(state).some(order => order.pieceId === 'objective-hunter' &&
         order.to[0] === 5 && order.to[1] === 6),
     'Defeat-objective bots pursue the named opponent army');
+    state.objectives[0].completed = true;
+    assert(!bots.plan(state).goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0'),
+    'A completed Defeat objective does not pursue a stale player target');
 }
 {
     const state = fixture();
@@ -855,6 +1997,64 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         targetUnit: { id: 'enemy-royal' } }];
     assert(bots.plan(state).some(order => order.pieceId === 'rescuer' && order.to[1] > 2),
         'Bots can pursue a visible mission royal held by a third player');
+    state.board[2][4][0].contents[1].originalPlayer = 4;
+    assert(!bots.plan(state).some(order => order.pieceId === 'rescuer' && order.to[1] > 2),
+        'A hold-prisoner mission does not pursue a captive with a different original owner');
+    state.board[2][4][0].contents[1].originalPlayer = 2;
+    state.board[2][4][0].inspectable = false;
+    assert(!bots.plan(state).some(order => order.pieceId === 'rescuer' && order.to[1] > 2),
+        'A hold-prisoner mission does not infer a target inside an uninspectable stack');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[2][2] = [{ id: 'hunter', player: 1, type: 'n',
+        contents: [{ id: 'hunter-unit', type: 'n' }] }];
+    state.board[2][4] = [{ id: 'target', player: 2, type: 'q', inspectable: true,
+        contents: [{ id: 'target-royal', player: 2, type: 'q' }] }];
+    state.round = 4;
+    state.missions.expiresRound = 12;
+    const mission = { kind: 'hold-prisoner', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'target-royal' }, streak: 7, points: 10 };
+    state.missions.missions = [mission];
+    const goal = { square: [2, 4], weight: 35, mission };
+    assert(bots.scoreGoal(state, goal, 1, null) > 0,
+        'An immediate capture can still complete eight custody rounds at the deadline');
+    const oldStreakValue = bots.scoreGoal(state, goal, 1, null);
+    mission.streak = 0;
+    assert.equal(bots.scoreGoal(state, goal, 1, null), oldStreakValue,
+        'An earlier custody streak does not increase the value of recapturing a target');
+    mission.streak = 7;
+    assert.equal(bots.scoreGoal(state, goal, 2, null), 0,
+        'An expiring prisoner hold discounts previous custody and cannot finish after a two-round pursuit');
+    assert(!bots.plan(state).goalAssignments.some(entry => entry.assignmentKey === 'mission:0'),
+        'A bot does not pursue a prisoner hold that cannot finish before removal');
+    state.missions.missions.push({ kind: 'stay-still', status: 'active',
+        targetUnit: { id: 'unused' } });
+    assert(bots.scoreGoal(state, goal, 2, null) > 0,
+        'A prisoner hold that carries over remains eligible despite the current deadline');
+    assert(bots.plan(state).goalAssignments.some(entry => entry.assignmentKey === 'mission:0'),
+        'A bot can pursue a visible target for a carryover prisoner hold');
+    mission.status = 'completed';
+    assert(!bots.plan(state).goalAssignments.some(entry => entry.assignmentKey === 'mission:0'),
+        'A completed prisoner hold no longer assigns a hunter');
+}
+for (const kind of ['attack-unit', 'kill-unit', 'capture-unit', 'kill-royal',
+    'hold-prisoner', 'free-prisoner']) {
+    for (const targetUnit of [undefined, {}]) {
+        const state = fixture();
+        state.board[1][1] = [];
+        state.board[1][5] = [];
+        state.board[2][2] = [{ id: 'scout', player: 1, type: 'b',
+            contents: [{ id: 'scout-unit', player: 1, type: 'b' }] }];
+        state.board[2][4] = [{ id: 'unknown-enemy', player: 2, type: 'p',
+            inspectable: false, contents: [{ id: 'unknown', player: 2, type: 'p' }] }];
+        state.missions.missions = [{ kind, status: 'active', targetPlayer: 2,
+            targetUnit, points: 10 }];
+        assert(!bots.plan(state).goalAssignments.some(entry => entry.assignmentKey === 'mission:0'),
+            `${kind} with no target ID does not invent an enemy target or scouting goal`);
+    }
 }
 {
     const state = fixture();
@@ -896,6 +2096,98 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
 }
 {
     const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    const map = vm.runInContext(
+        'getTerritoryMap(12, undefined, "legacy", "same")', context);
+    const sourceIndex = Array.from(map.provinceCells).findIndex(value => value === 5);
+    const source = [Math.floor(sourceIndex / 12), sourceIndex % 12];
+    state.board[source[0]][source[1]] = [{ id: 'returning-unit', player: 1, type: 'n',
+        contents: [{ id: 'returning-horse', type: 'n' }] }];
+    state.provinceOwners = Array(16).fill(null);
+    state.provinceOwners[0] = 1;
+    state.missions.missions = [{ kind: 'return-unit', status: 'active',
+        targetUnit: { id: 'returning-horse' }, province: 0 }];
+    const returning = bots.plan(state);
+    assert(returning.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A named owned unit receives a route to its current bot-owned destination');
+    state.provinceOwners[0] = 2;
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A return mission is not pursued after its destination province changes owner');
+    state.provinceOwners[0] = 1;
+    state.board[source[0]][source[1]] = [];
+    state.board[1][5] = [{ id: 'captor', player: 2, type: 'p',
+        contents: [{ id: 'returning-horse', type: 'n', prisonerOf: 2 }] }];
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A missing or captured named unit does not redirect an unrelated bot army');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    const map = vm.runInContext(
+        'getTerritoryMap(12, undefined, "legacy", "same")', context);
+    const sourceIndex = Array.from(map.provinceCells).findIndex(value => value === 0);
+    const source = [Math.floor(sourceIndex / 12), sourceIndex % 12];
+    state.board[source[0]][source[1]] = [{ id: 'province-traveller', player: 1, type: 'n',
+        contents: [{ id: 'province-horse', type: 'n' }] }];
+    state.provinceOwners = Array(16).fill(null);
+    state.provinceOwners[5] = 2;
+    state.activePlayers = [true, true, true, false];
+    state.eliminated = [false, false, false, true];
+    const mission = { kind: 'enter-enemy-province', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'province-horse' }, province: 5 };
+    state.missions.missions = [mission];
+    assert(bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A named unit pursues a currently active opponent-owned province');
+    state.provinceOwners[5] = 3;
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A province that no longer belongs to the named opponent is stale');
+    state.provinceOwners[5] = 2;
+    state.eliminated[1] = true;
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A mission does not treat an eliminated player as an active enemy');
+    state.eliminated[1] = false;
+    state.diplomacy = [{ players: [0, 1], status: 'allied' }];
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A mission stops pursuing an opponent that became an ally');
+    state.diplomacy = [{ players: [0, 1], status: 'war' }];
+    state.board[source[0]][source[1]] = [];
+    state.board[1][5] = [{ id: 'captor', player: 2, type: 'p',
+        contents: [{ id: 'province-horse', type: 'n', prisonerOf: 2 }] }];
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'A missing or captured named unit does not keep an enemy-province goal active');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    const map = vm.runInContext(
+        'getTerritoryMap(12, undefined, "legacy", "same")', context);
+    const provinceAt = ([r, c]) => map.provinceCells[r * 12 + c];
+    const start = Array.from(map.provinceCells).findIndex(value => value === 5);
+    const source = [Math.floor(start / 12), start % 12];
+    state.board[source[0]][source[1]] = [{ id: 'fallback-runner', player: 1, type: 'n',
+        contents: [{ id: 'fallback-horse', type: 'n' }] }];
+    state.provinceOwners = Array(16).fill(null);
+    state.provinceOwners[0] = 1;
+    state.missions.missions = [{ kind: 'fallback', status: 'active', all: false,
+        units: [{ id: 'fallback-horse' }] }];
+    const route = bots.plan(state);
+    assert(route.goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0') &&
+        route.goalAssignments.every(assignment => provinceAt(assignment.square) === 0),
+    'Fallback sends only its selected unit toward a currently owned safe destination province');
+    const destination = route.goalAssignments[0].square;
+    state.board[destination[0]][destination[1]] = state.board[source[0]][source[1]];
+    state.board[source[0]][source[1]] = [];
+    assert(!bots.plan(state).some(order => order.pieceId === 'fallback-runner'),
+        'A selected unit already in owned territory is not moved again for fallback');
+    state.provinceOwners[0] = 2;
+    assert(!bots.plan(state).goalAssignments.some(assignment => assignment.assignmentKey === 'mission:0'),
+        'Fallback does not send units to a province that is no longer bot-owned');
+}
+{
+    const state = fixture();
     state.board[1][1] = [];
     state.board[1][5] = [];
     state.board[5][5] = [{ id: 'attacker', player: 1, type: 'p',
@@ -928,9 +2220,107 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         contents: [{ id: 'visible:5:7:2:0', type: 'p' }] }];
     state.missions.missions = [{ kind: 'kill-unit', status: 'active', targetPlayer: 2,
         targetUnit: { id: 'secret-target' } }];
-    const order = bots.plan(state).find(entry => entry.pieceId === 'scout');
-    assert(order && order.to[1] > 3 && order.to[1] < 7,
-        'A Bishop approaches an uninspectable enemy to seek a named mission target');
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'scout'),
+        'A kill-unit mission does not infer a missing target location or state');
+    state.board[5][7] = [{ id: 'captor', player: 2, type: 'p', inspectable: true,
+        contents: [{ id: 'guard', type: 'p' }, { id: 'secret-target', type: 'n',
+            prisonerOf: 2, originalPlayer: 3 }] }];
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'scout'),
+        'A kill-unit mission does not pursue a target currently held prisoner');
+    state.board[5][7] = [{ id: 'target', player: 2, type: 'p', inspectable: true,
+        contents: [{ id: 'secret-target', type: 'n' }] }];
+    const targetOrder = bots.plan(state).find(entry => entry.pieceId === 'scout');
+    assert(targetOrder && targetOrder.to[1] > 3 && targetOrder.to[1] < 7,
+        'A kill-unit mission pursues the exact visible, living target');
+    state.missions.missions = [{ kind: 'attack-unit', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'secret-target' } }];
+    state.board[5][7][0].contents[0].prisonerOf = 2;
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'scout'),
+        'An attack-unit mission does not pursue a captured target as if it were attackable');
+    state.missions.missions = [{ kind: 'kill-royal', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'hidden-royal' } }];
+    state.board[5][7] = [{ id: 'unknown-royal-stack', player: 2, type: 'p',
+        inspectable: false, contents: [{ id: 'visible:5:7:2:0', type: 'p' }] }];
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'scout'),
+        'A kill-royal mission does not infer a hidden Royal location or defender state');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][3] = [{ id: 'capture-hunter', player: 1, type: 'b',
+        contents: [{ id: 'capture-bishop', type: 'b' }] }];
+    state.board[5][7] = [{ id: 'named-target', player: 2, type: 'p', inspectable: true,
+        contents: [{ id: 'named-captive', type: 'n' }] }];
+    state.board[5][8] = [{ id: 'other-target', player: 3, type: 'p', inspectable: true,
+        contents: [{ id: 'other-unit', type: 'p' }] }];
+    state.missions.missions = [{ kind: 'capture-unit', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'named-captive' } }];
+    assert(bots.plan(state).some(order => order.pieceId === 'capture-hunter' &&
+        order.to[0] === 5 && order.to[1] > 3 && order.to[1] <= 7),
+    'A capture mission pursues its named target while it remains capturable by the bot');
+    state.board[5][7][0].contents[0].prisonerOf = 3;
+    state.board[5][7][0].contents[0].originalPlayer = 2;
+    assert(!bots.plan(state).some(order => order.pieceId === 'capture-hunter'),
+        'A capture mission does not attack a different captor as if it could recapture the named target');
+
+    const captive = { id: 'named-captive', type: 'n', player: 2 };
+    const capture = { kind: 'capture-unit', status: 'active', targetPlayer: 2,
+        targetUnit: { id: captive.id }, points: 4 };
+    const kill = { kind: 'kill-unit', status: 'active', targetPlayer: 2,
+        targetUnit: { id: captive.id }, points: 3 };
+    state.missions = { startRound: 1, expiresRound: 12, missions: [capture, kill] };
+    assert.equal(bots.captureFate(state, captive), 'keep',
+        'A capture mission reward can justify retaining its named target');
+    capture.points = 2;
+    assert.equal(bots.captureFate(state, captive), 'execute',
+        'A higher-value kill mission can outweigh the capture mission reward');
+    capture.points = 10;
+    capture.triggered = true;
+    assert.equal(bots.captureFate(state, captive), 'execute',
+        'A triggered capture event no longer blocks a more valuable kill');
+    capture.triggered = false;
+    state.missions.expiresRound = 0;
+    assert.equal(bots.captureFate(state, captive), 'execute',
+        'An expired capture mission cannot outweigh the still-active kill mission');
+    state.missions.expiresRound = 12;
+    capture.targetPlayer = 3;
+    assert.equal(bots.captureFate(state, captive), 'execute',
+        'A capture mission for a different original owner does not reward keeping this captive');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'royal-hunter', player: 1, type: 'p',
+        contents: [{ id: 'hunter-unit', type: 'p' }] }];
+    state.board[5][6] = [{ id: 'royal-guard', player: 2, type: 'p', contents: [
+        { id: 'enemy-king', player: 2, type: 'k' },
+        { id: 'experienced-guard', player: 2, type: 'p', experience: 3, armour: 3 }
+    ] }];
+    state.missions.missions = [{ kind: 'kill-royal', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'enemy-king' }, points: 6 }];
+    for (let r = 4; r <= 6; r++) for (let c = 4; c <= 6; c++) {
+        if (!(r === 5 && (c === 5 || c === 6))) state.biomes[r][c] = 'mountain';
+    }
+    assert(!bots.plan(state).some(order => order.pieceId === 'royal-hunter'),
+        'A kill-royal reward does not override poor odds against visible Royal defenders');
+    state.board[5][5][0].contents.push(...Array.from({ length: 10 }, (_, index) => ({
+        id: `hunter-escort-${index}`, type: 'p'
+    })));
+    const order = bots.plan(state).find(entry => entry.pieceId === 'royal-hunter');
+    assert(order && order.to[0] === 5 && order.to[1] === 6,
+        'A kill-royal mission can approach when visible battle odds become favorable');
+    state.board[5][6][0].player = 3;
+    state.board[5][6][0].contents[0].originalPlayer = 2;
+    state.board[5][6][0].contents[0].prisonerOf = 3;
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'royal-hunter' &&
+        entry.to[0] === 5 && entry.to[1] === 6),
+    'A kill-royal mission does not treat a captured Royal as a valid battle target');
+    state.board[5][5][0].contents.push({ id: 'hunter-king', type: 'k' });
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'royal-hunter' &&
+        entry.to[0] === 5 && entry.to[1] === 6),
+    'A kill-royal reward does not commit the bot own Royal stack to a battle with no safe retreat');
 }
 {
     const state = fixture();
@@ -942,6 +2332,15 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         contents: [{ id: 'visible:5:7:2:0', type: 'p' }] }];
     state.objectives = [{ kind: 'plotter', targetPlayer: 2,
         royalUnits: [{ id: 'enemy-king', type: 'k' }, { id: 'enemy-queen', type: 'q' }] }];
+    state.board[5][7] = [{ id: 'visible-royals', player: 2, type: 'p', contents: [
+        { id: 'enemy-king', type: 'k' }, { id: 'enemy-queen', type: 'q' }
+    ] }];
+    const visibleRoyalPlan = bots.plan(state);
+    assert(visibleRoyalPlan.goalAssignments.some(assignment =>
+        assignment.assignmentKey === 'objective:0' && assignment.square.join(':') === '5:7'),
+    'Plotter assigns movement to its named visible enemy Royals');
+    state.board[5][7] = [{ id: 'unknown', player: 2, type: 'p', inspectable: false,
+        contents: [{ id: 'visible:5:7:2:0', type: 'p' }] }];
     assert(bots.plan(state).some(order => order.pieceId === 'scout' && order.to[1] > 3),
         'Plotter scouts visible but uninspectable enemy stacks');
     state.board[5][7] = [];
@@ -964,12 +2363,87 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
 }
 {
     const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'fast', player: 1, type: 'n',
+        contents: [{ id: 'fast-unit', type: 'n' }] }];
+    state.board[5][6] = [{ id: 'slow', player: 1, type: 'p',
+        contents: [{ id: 'slow-unit', type: 'p' }] }];
+    assert.equal(bots.mercenaryTarget(state, ['fast', 'slow'], { type: 'p' }), 'slow',
+        'A Pawn mercenary avoids slowing a mobile stack when another stack is suitable');
+    assert.equal(bots.mercenaryTarget(state, ['fast'], { type: 'p' }), 'fast',
+        'A Pawn can still join the only eligible mobile stack');
+    assert.equal(bots.mercenaryTarget(state, ['fast', 'slow'], { type: 'n' }), 'fast',
+        'A Horse mercenary does not incur the Pawn mobility penalty');
+}
+{
+    const state = fixture();
     state.board[2][2] = [{ id: 'guard', player: 1, type: 'n',
         contents: [{ id: 'guard-unit', type: 'n' }] }];
     state.missions.missions = [{ kind: 'protect-unit', status: 'active',
         targetUnit: { id: 'guard-unit' } }];
     assert(!bots.plan(state).some(order => order.pieceId === 'guard'),
         'A protected mobile unit does not initiate a voluntary attack');
+}
+for (const kind of ['protect-unit', 'avoid-capture', 'avoid-kill']) {
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () =>
+        Array.from({ length: 12 }, () => []));
+    state.round = 2;
+    state.resourceSites = [];
+    state.board[5][5] = [{ id: 'protected-stack', player: 1, type: 'p',
+        contents: [{ id: 'protected-pawn', type: 'p' }] }];
+    const neighbors = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square));
+    state.board[neighbors[0][0]][neighbors[0][1]] = [{ id: 'visible-threat', player: 2, type: 'p',
+        contents: Array.from({ length: 5 }, (_, index) => ({ id: `threat-${index}`, type: 'p' })) }];
+    state.board[neighbors[1][0]][neighbors[1][1]] = [{ id: 'escort', player: 1, type: 'n',
+        contents: [{ id: 'escort-horse', type: 'n' }] }];
+    state.board[9][9] = [{ id: 'royal', player: 1, type: 'k',
+        contents: [{ id: 'royal-unit', type: 'k' }] }];
+    state.missions.missions = [{ kind, status: 'active',
+        targetUnit: { id: 'protected-pawn' } }];
+    const escortOrder = bots.plan(state).find(order => order.pieceId === 'escort');
+    assert(escortOrder && escortOrder.mergeWithPieceId === 'protected-stack',
+        `${kind}: a reachable non-royal escort reinforces a threatened unit that cannot retreat`);
+    assert(!bots.plan(state).some(order => order.pieceId === 'royal' &&
+        order.mergeWithPieceId === 'protected-stack'),
+        `${kind}: a more valuable Royal is not diverted into danger as an escort`);
+}
+{
+    const state = fixture();
+    const castle = state.board[1][1][0];
+    castle.contents = castle.contents.filter(unit => ['r', 'p', 'n'].includes(unit.type));
+    state.objectives = [{ kind: 'defendor', castleLost: false }];
+    const target = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(1, 1, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))[0];
+    state.missions.missions = [{ kind: 'hold-nearby', status: 'active',
+        targetUnit: { id: 'pawn' }, square: target, required: 1, points: 3 }];
+    const order = bots.plan(state).find(entry => entry.sourcePieceId === 'castle');
+    assert(order && order.unitIds.includes('pawn') && !order.unitIds.includes('horse'),
+        'Defendor lets a mission-bound defender move while retaining an uninvolved Castle garrison');
+}
+{
+    const state = fixture();
+    const castle = state.board[1][1][0];
+    castle.contents = castle.contents.filter(unit => ['r', 'p', 'n'].includes(unit.type));
+    state.objectives = [{ kind: 'capital-loss-penalty', castleId: 'tower',
+        points: -6, completed: false }];
+    const target = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(1, 1, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))[0];
+    state.missions.missions = [{ kind: 'hold-nearby', status: 'active',
+        targetUnit: { id: 'pawn' }, square: target, required: 1, points: 3 }];
+    const order = bots.plan(state).find(entry => entry.sourcePieceId === 'castle');
+    assert(order && order.unitIds.includes('pawn') && !order.unitIds.includes('horse'),
+        'An incomplete capital-loss penalty retains one uninvolved non-Royal garrison unit');
+    state.objectives[0].castleId = undefined;
+    const unnamedOrder = bots.plan(state).find(entry => entry.sourcePieceId === 'castle');
+    assert(unnamedOrder && unnamedOrder.unitIds.includes('pawn') &&
+        unnamedOrder.unitIds.includes('horse'),
+    'A capital-loss snapshot without a Castle ID does not guard unrelated garrisons');
 }
 {
     const state = fixture();
@@ -999,6 +2473,17 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.board[3][1] = [];
     assert(!bots.plan(state).some(entry => entry.pieceId === 'reinforcements'),
         'Bots do not send reinforcements to an unthreatened capital');
+    state.board[1][1][0].contents = state.board[1][1][0].contents
+        .filter(unit => unit.type !== 'k');
+    state.board[3][1] = [{ id: 'threat', player: 2, type: 'p',
+        contents: [{ id: 'enemy', type: 'p' }] }];
+    state.objectives = [
+        { kind: 'capital-loss-penalty', castleId: 'tower', points: -6, completed: false },
+        { kind: 'lose', castleId: 'tower', points: 10, completed: false }
+    ];
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'reinforcements' &&
+        entry.to[0] === 1 && entry.to[1] === 2),
+    'A beneficial Lose objective prevents unrelated reinforcements from defending its Castle');
 }
 {
     const state = fixture();
@@ -1081,6 +2566,53 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
 {
     const state = fixture();
     state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'royal', player: 1, type: 'k',
+        contents: [{ id: 'royal-unit', type: 'k' }, { id: 'escort', type: 'n' }] }];
+    state.board[4][4] = [{ id: 'threat', player: 2, type: 'p',
+        contents: [{ id: 'enemy', type: 'p' }] }];
+    state.biomes[5][4] = 'forest';
+    state.biomes[4][5] = 'hill';
+    state.biomes[5][6] = 'mountain';
+    state.biomes[6][6] = 'mountain';
+    state.biomes[6][5] = 'mountain';
+    state.visibility = Array.from({ length: 12 }, () => Array(12).fill(true));
+    state.missions.missions = [{ kind: 'avoid-kill', status: 'active',
+        targetUnit: { id: 'royal-unit' } }];
+    const escape = bots.plan(state).find(order => order.pieceId === 'royal');
+    assert.deepEqual(Array.from(escape.to), [5, 4],
+        'A threatened unit retreats to a forest with its real defensive terrain bonus');
+}
+{
+    const state = fixture();
+    state.board = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
+    state.biomes = Array.from({ length: 12 }, () => Array(12).fill('mountain'));
+    state.board[5][5] = [{ id: 'royal', player: 1, type: 'k', contents: [
+        { id: 'royal-unit', type: 'k' }, { id: 'escort', type: 'n' }
+    ] }];
+    state.board[4][4] = [{ id: 'threat', player: 2, type: 'p',
+        contents: [{ id: 'enemy', type: 'p' }] }];
+    state.board[5][4] = [{ id: 'guard', player: 1, type: 'n', contents:
+        Array.from({ length: 8 }, (_, index) => ({ id: `guard-${index}`, type: 'n' })) }];
+    state.biomes[5][5] = 'plains';
+    state.biomes[4][4] = 'plains';
+    state.biomes[5][4] = 'plains';
+    state.visibility = Array.from({ length: 12 }, () => Array(12).fill(true));
+    state.missions.missions = [
+        { kind: 'avoid-kill', status: 'active', targetUnit: { id: 'royal-unit' } },
+        ...Array.from({ length: 8 }, (_, index) => ({
+            kind: 'stay-still', status: 'active', targetUnit: { id: `guard-${index}` }
+        }))
+    ];
+    const escape = bots.plan(state).find(order => order.pieceId === 'royal');
+    assert.deepEqual(Array.from(escape.to), [5, 4],
+        'A threatened unit retreats into a strong nearby friendly stack');
+    assert.equal(escape.mergeWithPieceId, 'guard',
+        'Retreat risk accounts for the friendly stack that will merge into the defenders');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
     state.board[5][5] = [{ id: 'royal', player: 1, type: 'k',
         contents: [{ id: 'royal-unit', type: 'k' }] }];
     state.board[5][6] = [{ id: 'threat', player: 2, type: 'p',
@@ -1092,8 +2624,9 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         'A threatened protected unit moves away instead of remaining adjacent to an enemy');
     state.missions.missions.push({ kind: 'stay-still', status: 'active',
         targetUnit: { id: 'royal-unit' } });
-    assert(!bots.plan(state).some(order => order.pieceId === 'royal'),
-        'An active stay-still mission prevents defensive movement');
+    assert(bots.plan(state).some(order => order.pieceId === 'royal' &&
+        Math.max(Math.abs(order.to[0] - 5), Math.abs(order.to[1] - 6)) > 1),
+    'An active stay-still mission does not prevent an endangered Royal from retreating');
     state.missions.missions = [{ kind: 'avoid-player', status: 'active', targetPlayer: 2 }];
     assert(bots.plan(state).some(order => order.pieceId === 'royal' && order.to[1] < 5),
         'An avoid-player mission causes a threatened unit to retreat from that player');
@@ -1181,6 +2714,11 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         square: [1, 5], castleId: 'rebel-tower' }];
     assert(!bots.plan(state).some(entry => entry.pieceId === 'besieger'),
         'The rest-turn siege does not violate a no-siege mission');
+    state.missions.missions.push({ kind: 'capture-castle', status: 'active',
+        targetPlayer: 0, square: [1, 5], castleId: 'rebel-tower' });
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'besieger' &&
+        entry.to[0] === 1 && entry.to[1] === 5),
+    'A capture-castle goal cannot bypass a no-siege mission for the same tower');
     state.missions.missions = [];
     state.board[1][4][0].contents.push({ id: 'king', type: 'k' });
     assert(!bots.plan(state).some(entry => entry.pieceId === 'besieger' &&
@@ -1195,8 +2733,9 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     ] }];
     state.round = 2;
     state.provinceOwners[5] = 2;
+    state.resourceSites = [{ province: 5, type: 'wood', square: [4, 4] }];
     state.missions.missions = [{ kind: 'raid-count', status: 'active', targetPlayer: 2,
-        province: 5, square: [4, 4], required: 4, points: 6 }];
+        province: 5, square: [4, 4], resourceType: 'wood', required: 4, points: 6 }];
     const order = bots.plan(state).find(entry => entry.pieceId === 'army');
     assert(order?.isUnmerge && order.unitIds.includes('horse') && order.to[0] > 1,
         'An achievable raid can take priority over an opportunistic rest-turn siege');
@@ -1211,6 +2750,7 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.board[4][1] = [{ id: 'legacy-traveller', player: 1, type: 'n',
         contents: [{ id: 'legacy-horse', type: 'n' }] }];
     state.provinceOwners[5] = 2;
+    state.resourceSites = [{ province: 5, type: 'wood', square: [4, 4] }];
     state.resourceSites = [{ province: 5, type: 'wood', square: [4, 5] }];
     state.resources[0].wood = 10;
     state.resourceProductionInterval = 4;
@@ -1255,7 +2795,7 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     const other = { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
         square: [4, 5], required: 1, points: 2 };
     const raid = { kind: 'raid-count', status: 'active', targetPlayer: 2, province: 5,
-        square: [4, 4], required: 4, turns: 1, points: 3 };
+        square: [4, 4], resourceType: 'wood', required: 4, turns: 1, points: 3 };
     state.missions = { expiresRound: 12, missions: [other, raid] };
     const movesHorse = () => bots.plan(state).some(order =>
         order.pieceId === 'raiders' && (!order.isUnmerge || order.unitIds.includes('horse')));
@@ -1286,14 +2826,43 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.board[4][1] = [{ id: 'horse-stack', player: 1, type: 'n',
         contents: [{ id: 'horse', type: 'n' }] }];
     state.provinceOwners[5] = 2;
+    state.resourceSites = [{ province: 5, type: 'wood', square: [4, 4] }];
     const raid = { kind: 'raid-count', status: 'active', targetPlayer: 2, province: 5,
-        square: [4, 4], required: 4, turns: 0, points: 3 };
+        square: [4, 4], resourceType: 'wood', required: 4, turns: 0, points: 3 };
     state.missions = { expiresRound: 4, missions: [raid] };
-    assert(!bots.plan(state).some(order => order.pieceId === 'horse-stack'),
-        'A raid that cannot finish after the minimum travel time does not attract an army');
+    assert.equal(bots.scoreGoal(state, { weight: 30, mission: raid }, 2, null), 0,
+        'A raid that cannot finish after the minimum travel time has no goal value');
     raid.turns = 3;
-    assert(bots.plan(state).some(order => order.pieceId === 'horse-stack'),
+    assert(bots.scoreGoal(state, { weight: 30, mission: raid }, 2, null) > 0,
         'Accumulated raid turns can make the same trip feasible');
+    state.resourceSites[0].type = 'gold';
+    assert.equal(bots.scoreGoal(state, { weight: 30, mission: raid }, 2, null), 0,
+        'A raid cannot pursue a site whose resource identity has changed');
+    state.resourceSites[0] = { province: 5, type: 'wood', square: [4, 5] };
+    assert.equal(bots.scoreGoal(state, { weight: 30, mission: raid }, 2, null), 0,
+        'A raid cannot pursue a stale site square');
+    state.resourceSites[0].square = [4, 4];
+    state.provinceOwners[5] = 1;
+    assert.equal(bots.scoreGoal(state, { weight: 30, mission: raid }, 2, null), 0,
+        'A raid is no longer viable after its target province changes owner');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][1] = [{ id: 'blocked-raider', player: 1, type: 'n',
+        contents: [{ id: 'blocked-horse', type: 'n' }] }];
+    state.provinceOwners[5] = 2;
+    state.resourceSites = [{ province: 5, type: 'wood', square: [4, 4] }];
+    const neighbors = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(4, 4, getTerritoryMap(12))', context),
+    square => Array.from(square));
+    for (const [row, column] of neighbors) state.biomes[row][column] = 'mountain';
+    state.missions.missions = [{ kind: 'raid-count', status: 'active', targetPlayer: 2,
+        province: 5, resourceType: 'wood', square: [4, 4], required: 1, turns: 0 }];
+    state.missions.expiresRound = 12;
+    assert(!bots.plan(state).some(order => order.pieceId === 'blocked-raider'),
+        'An eligible raider does not pursue a site with no legal route');
 }
 {
     const state = fixture();
@@ -1343,8 +2912,10 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     const state = fixture();
     state.board[1][1][0].contents.push({ id: 'captive', type: 'q',
         player: 1, originalPlayer: 2, prisonerOf: 1 });
+    const captive = state.board[1][1][0].contents.find(unit => unit.id === 'captive');
     state.missions.missions = [
-        { kind: 'release-prisoner', status: 'active', targetUnit: { id: 'captive' } },
+        { kind: 'release-prisoner', status: 'active', targetPlayer: 2,
+            targetUnit: { id: 'captive' } },
         { kind: 'hold-prisoner', status: 'active', targetPlayer: 2, targetUnit: { id: 'captive' } }
     ];
     assert(!bots.plan(state).some(order => order.prisonerAction),
@@ -1352,26 +2923,31 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     assert.equal(bots.wantsAlliance(state, 2), false,
         'An alliance must not automatically release a mission prisoner');
     state.missions.missions.push({ kind: 'kill-unit', status: 'active', targetUnit: { id: 'captive' } });
-    assert.equal(bots.captureFate(state, { id: 'captive' }), 'keep',
+    assert.equal(bots.captureFate(state, captive), 'keep',
         'Keeping a prisoner takes precedence over a conflicting kill mission');
     state.missions.missions = [state.missions.missions[0]];
     state.objectives = [{ kind: 'plotter', royalUnits: [{ id: 'captive', type: 'q' }] }];
     assert(!bots.plan(state).some(order => order.prisonerAction),
-        'A Plotter royal is not released for a lower-value release mission');
+        'Plotter can outweigh a lower-value release mission');
     state.objectives = [];
     assert(bots.plan(state).some(order => order.prisonerAction === 'release'),
         'A release mission is executed when it does not conflict');
     state.missions.missions.push({ kind: 'kill-unit', status: 'active', targetUnit: { id: 'captive' } });
     assert(bots.plan(state).some(order => order.prisonerAction === 'execute'),
-        'An already held prisoner can satisfy a higher-value kill mission');
+        'A higher-value kill mission can outweigh a lower-value release mission');
     state.missions.missions.push({ kind: 'hold-prisoner', status: 'active',
         targetPlayer: 2, targetUnit: { id: 'captive' } });
     assert(!bots.plan(state).some(order => order.prisonerAction),
         'A hold-prisoner mission prevents executing the same prisoner');
+    const holdMission = state.missions.missions.find(mission => mission.kind === 'hold-prisoner');
+    holdMission.targetPlayer = 3;
+    assert(bots.plan(state).some(order => order.prisonerAction === 'execute'),
+        'A hold mission for a different original player does not retain this captive');
+    holdMission.targetPlayer = 2;
     state.missions.missions.find(mission => mission.kind === 'kill-unit').points = 5;
     assert(!bots.plan(state).some(order => order.prisonerAction),
         'Holding first can earn both a hold and a higher-point kill');
-    assert.equal(bots.captureFate(state, { id: 'captive' }), 'keep',
+    assert.equal(bots.captureFate(state, captive), 'keep',
         'A new capture is retained when holding and killing can both score');
     state.missions.expiresRound = 2;
     state.missions.missions = [
@@ -1386,23 +2962,35 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     delete state.missions.expiresRound;
     state.missions.missions.push({ kind: 'capture-unit', status: 'active',
         targetUnit: { id: 'captive' }, points: 3 });
-    assert.equal(bots.captureFate(state, { id: 'captive' }), 'keep',
+    assert.equal(bots.captureFate(state, captive), 'keep',
         'A new capture is kept to trigger capture points before a later execution');
     state.missions.missions = [
         { kind: 'capture-unit', status: 'active', triggered: true, targetUnit: { id: 'captive' } },
         { kind: 'kill-unit', status: 'active', targetUnit: { id: 'captive' } }
     ];
     assert(bots.plan(state).some(order => order.prisonerAction === 'execute'),
-        'A triggered capture mission does not indefinitely prevent execution');
+        'A triggered capture event does not indefinitely prevent execution');
+    state.missions.missions = [
+        { kind: 'capture-unit', status: 'active', targetUnit: { id: 'captive' } }
+    ];
+    state.objectives = [{ kind: 'executioner', points: 6, completed: false }];
+    assert(bots.plan(state).some(order => order.prisonerAction === 'execute'),
+        'An untriggered capture mission for an already-held target is stale and does not block execution');
     state.missions.missions = [
         { kind: 'release-prisoner', status: 'active', targetUnit: { id: 'captive' }, points: 5 },
         { kind: 'kill-unit', status: 'active', targetUnit: { id: 'captive' }, points: 3 }
     ];
+    state.missions.missions[0].targetPlayer = 3;
+    assert(bots.plan(state).some(order => order.prisonerAction === 'execute'),
+        'A release mission for a different original owner does not authorize release');
+    state.missions.missions[0].targetPlayer = 2;
+    state.missions.missions[0].points = 10;
     assert(bots.plan(state).some(order => order.prisonerAction === 'release'),
-        'A higher-point release can outweigh an incompatible kill');
+        'A higher-value release mission can outweigh Executioner and a kill mission');
+    state.missions.missions[0].points = 3;
     state.objectives = [{ kind: 'plotter', points: 4, royalUnits: [{ id: 'captive' }] }];
     assert(bots.plan(state).some(order => order.prisonerAction === 'execute'),
-        'Executing a royal preserves Plotter progress while releasing it can lose that progress');
+        'Keeping a royal prisoner for Plotter can outweigh a lower-value release mission');
 }
 {
     const state = fixture();
@@ -1412,6 +3000,29 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     assert(!bots.plan(state).some(order => order.sourcePieceId === 'castle' &&
         order.unitIds.includes('horse')),
     'Legacy hold-unit-type-castle missions keep the matching garrison');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][1] = [{ id: 'rescue-army', player: 1, type: 'p',
+        contents: [{ id: 'rescue-pawn', type: 'p' }] }];
+    state.board[4][4] = [{ id: 'captor', player: 2, type: 'p', contents: [
+        { id: 'captor-pawn', type: 'p' },
+        { id: 'own-captive', type: 'q', player: 1, originalPlayer: 1, prisonerOf: 2 }
+    ] }];
+    const mission = { kind: 'free-prisoner', status: 'active', targetPlayer: 2,
+        targetUnit: { id: 'own-captive', name: 'Queen' } };
+    state.missions.missions = [mission];
+    assert(bots.plan(state).some(order => order.pieceId === 'rescue-army' && order.to[1] > 1),
+        'A visible captive held by the named opponent creates a rescue goal');
+    state.board[4][4][0].player = 3;
+    state.board[4][4][0].contents[1].prisonerOf = 3;
+    assert(!bots.plan(state).some(order => order.pieceId === 'rescue-army'),
+        'A captive held by a different opponent is not mistaken for the mission target');
+    state.board[4][4][0].contents[1].prisonerOf = null;
+    assert(!bots.plan(state).some(order => order.pieceId === 'rescue-army'),
+        'A no-longer-imprisoned target does not attract a rescue army');
 }
 {
     const state = fixture();
@@ -1490,6 +3101,46 @@ for (const kind of ['hold-unit-group-castle', 'hold-unit-type-castle']) {
     const state = fixture();
     state.board[1][1] = [];
     state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'traveller', player: 1, type: 'n',
+        contents: [{ id: 'traveller-unit', type: 'n' }] }];
+    state.board[5][9] = [{ id: 'destination', player: 1, type: 'r',
+        contents: [{ id: 'destination-tower', type: 'r', castleId: 'destination', gate: [0, -1] }] }];
+    const hold = { kind: 'hold-castle', status: 'active', castleId: 'destination',
+        units: [{ id: 'traveller-unit', name: 'Traveller' }], required: 4, streak: 3, points: 6 };
+    const competing = { kind: 'hold-nearby', status: 'active',
+        targetUnit: { id: 'traveller-unit' }, square: [5, 4], required: 1, streak: 0, points: 2 };
+    state.round = 11;
+    state.missions = { expiresRound: 12, missions: [competing, hold] };
+    let order = bots.plan(state).find(entry => entry.pieceId === 'traveller');
+    assert(order && order.to[1] < 5,
+        'An interrupted legacy castle hold is not pursued when it cannot finish before expiry');
+    state.round = 1;
+    state.missions.missions = [hold];
+    state.missions.expiresRound = 12;
+    order = bots.plan(state).find(entry => entry.pieceId === 'traveller');
+    assert(order && order.to[1] > 5,
+        'An eligible named unit pursues a feasible legacy castle hold');
+    state.board[5][5][0].contents[0].prisonerOf = 2;
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'traveller' && entry.to[1] > 5),
+        'A prisoner cannot be diverted to satisfy a legacy castle hold');
+    state.board[5][5][0].contents[0].prisonerOf = null;
+    hold.status = 'completed';
+    assert(!bots.plan(state).some(entry => entry.pieceId === 'traveller' && entry.to[1] > 5),
+        'A completed legacy castle hold no longer attracts its named unit');
+}
+{
+    const state = fixture();
+    state.missions.missions = [{ kind: 'hold-castle', status: 'active', castleId: 'tower',
+        units: [{ id: 'pawn', name: 'Pawn' }, { id: 'horse', name: 'Horse' }],
+        required: 6, streak: 2 }];
+    assert(!bots.plan(state).some(order => order.sourcePieceId === 'castle' &&
+        order.unitIds?.some(id => ['pawn', 'horse'].includes(id))),
+    'Named units already holding a legacy castle mission remain garrisoned');
+}
+{
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
     state.board[5][5] = [{ id: 'royal', player: 1, type: 'k',
         contents: [{ id: 'royal-unit', type: 'k' }] }];
     state.board[5][9] = [{ id: 'destination', player: 1, type: 'r',
@@ -1557,6 +3208,26 @@ for (const kind of ['hold-unit-group-castle', 'hold-unit-type-castle']) {
     assert(!bots.plan(state).some(order => order.sourcePieceId === 'castle' &&
         order.unitIds.includes('king')), 'An already-garrisoned castle does not draw out another Royal');
 }
+for (const kind of ['hold-unit-group-castle', 'hold-unit-type-castle']) {
+    const state = fixture();
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[5][5] = [{ id: 'traveller', player: 1, type: 'n',
+        contents: [{ id: 'traveller-unit', type: 'n' }] }];
+    state.board[5][9] = [{ id: 'destination', player: 1, type: 'r', contents: [
+        { id: 'destination-tower', type: 'r', castleId: 'destination', gate: [0, -1] },
+        { id: 'captive-horse', type: 'n', prisonerOf: 1 }
+    ] }];
+    const mission = { kind, status: 'active', castleId: 'destination', required: 6, streak: 0,
+        ...(kind === 'hold-unit-group-castle' ? { targetTypes: ['n'] } : { targetType: 'n' }) };
+    state.missions.missions = [mission];
+    assert(bots.plan(state).some(order => order.pieceId === 'traveller' && order.to[1] > 5),
+        `${kind}: a matching non-prisoner fills a castle containing only a prisoner of that type`);
+    if (kind === 'hold-unit-group-castle') mission.targetTypes = ['q'];
+    else mission.targetType = 'q';
+    assert(!bots.plan(state).some(order => order.pieceId === 'traveller' && order.to[1] > 5),
+        `${kind}: a unit outside the eligible type set is not diverted`);
+}
 {
     const state = fixture();
     state.board[1][5] = [];
@@ -1595,15 +3266,58 @@ for (const kind of ['hold-unit-group-castle', 'hold-unit-type-castle']) {
     state.board[1][5] = [];
     state.board[5][5] = [{ id: 'traveller', player: 1, type: 'n',
         contents: [{ id: 'traveller-unit', type: 'n' }] }];
+    const adjacent = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const earlier = adjacent[0];
+    const later = adjacent[1];
     state.missions.missions = [
         { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'traveller-unit' },
-            square: [5, 8], points: 1 },
+            square: earlier, points: 2 },
         { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'traveller-unit' },
-            square: [5, 2], points: 5 }
+            square: later, points: 2 }
     ];
     const order = bots.plan(state).find(entry => entry.pieceId === 'traveller');
-    assert(order && order.to[1] < 5,
+    assert(order && order.to.join(':') === earlier.join(':'),
+        'An exact goal-score tie resolves to the lexically earlier destination');
+    state.missions.missions[1].points = 2.01;
+    const nearTie = bots.plan(state).find(entry => entry.pieceId === 'traveller');
+    assert(nearTie && nearTie.to.join(':') === later.join(':'),
+        'A near tie preserves the slightly higher-scoring goal over tie-break order');
+    state.missions.missions[1].points = 5;
+    const higherPlan = bots.plan(state);
+    const higherValue = higherPlan.find(entry => entry.pieceId === 'traveller');
+    assert(higherValue && higherValue.to.join(':') === later.join(':'),
         'A higher-value mission wins between equally distant conflicting goals');
+    const retainedKey = higherPlan.goalAssignments[0].continuityKey;
+    state.missions.missions[0].points = 2;
+    state.missions.missions[1].points = 2;
+    state.goalAssignments = [{
+        unitId: 'traveller-unit', assignmentKey: 'mission:1', continuityKey: retainedKey, square: later,
+        lastSquare: [5, 5], completedSteps: 3
+    }];
+    const retained = bots.plan(state);
+    assert(retained.find(entry => entry.pieceId === 'traveller')?.to.join(':') === later.join(':'),
+        'Completed travel progress preserves an equally valuable viable goal');
+    assert(retained.goalAssignments.some(assignment =>
+        assignment.unitId === 'traveller-unit' && assignment.continuityKey === retainedKey &&
+        assignment.completedSteps === 3),
+    'The proposed assignment carries forward its completed travel investment');
+    state.missions.missions[0].points = 12;
+    state.missions.missions[1].points = 2;
+    assert(bots.plan(state).find(entry => entry.pieceId === 'traveller')?.to.join(':') === earlier.join(':'),
+        'A substantially more valuable goal can still overcome assignment continuity');
+    state.missions.missions[0].points = 2;
+    state.missions.missions[1].status = 'completed';
+    assert(bots.plan(state).find(entry => entry.pieceId === 'traveller')?.to.join(':') === earlier.join(':'),
+        'A stale or completed assignment creates no diversion penalty');
+    state.missions.missions[1].status = 'active';
+    state.missions.missions[0].square = [5, 8];
+    state.missions.missions[0].points = 2;
+    state.missions.missions[1].square = [5, 2];
+    state.missions.missions[1].points = 5;
+    state.goalAssignments = [];
     state.round = 5;
     state.missions.expiresRound = 10;
     state.missions.missions[0].points = 2;
@@ -1625,11 +3339,53 @@ for (const kind of ['hold-unit-group-castle', 'hold-unit-type-castle']) {
         contents: [{ id: 'royal-unit', type: 'k' }] }];
     state.board[5][6] = [{ id: 'threat', player: 2, type: 'p',
         contents: [{ id: 'enemy', type: 'p' }] }];
+    state.board[8][8] = [{ id: 'heir-queen', player: 1, type: 'p',
+        contents: [{ id: 'heir-queen-unit', type: 'q' }] }];
+    const queenThreat = Array.from(vm.runInContext(
+        'getTerritoryNeighbors(8, 8, getTerritoryMap(12, undefined, "legacy", "same"))',
+        context), square => Array.from(square))[0];
+    state.board[queenThreat[0]][queenThreat[1]] = [{ id: 'queen-threat', player: 2, type: 'p',
+        contents: [{ id: 'queen-enemy', type: 'p' }] }];
+    state.objectives = [{ kind: 'clean-dynasty', points: 8, royalUnits: [
+        { id: 'royal-unit', type: 'k' }, { id: 'heir-queen-unit', type: 'q' }
+    ] }];
+    const dynastyPlan = bots.plan(state);
+    for (const [pieceId, row, column] of [['royal', 5, 6], ['heir-queen', ...queenThreat]]) {
+        const order = dynastyPlan.find(entry => entry.pieceId === pieceId);
+        const distance = order && vm.runInContext(
+            `getTerritoryDistance(${JSON.stringify(order.to)}, [${row}, ${column}], ` +
+                'getTerritoryMap(12, undefined, "legacy", "same"))',
+            context);
+        assert(order && distance > 1,
+            `Clean Dynasty preserves threatened ${pieceId === 'royal' ? 'King' : 'Queen'} heirs`);
+    }
+    state.board[8][8] = [];
+    state.board[queenThreat[0]][queenThreat[1]] = [];
     state.objectives = [{ kind: 'royal-death-penalty', unitIds: ['royal-unit'], points: -5 }];
     const escape = bots.plan(state).find(order => order.pieceId === 'royal');
     assert(escape && Math.max(Math.abs(escape.to[0] - 5), Math.abs(escape.to[1] - 6)) > 1,
         'A threatened royal retreats even without a specific protection mission');
+    state.missions.missions = [{ kind: 'stay-still', status: 'active',
+        targetUnit: { id: 'royal-unit' }, required: 6, streak: 5, points: 1000 }];
+    state.missions.missions.push({ kind: 'attack-player', status: 'active',
+        targetPlayer: 2, points: 1000 });
+    state.objectives = [
+        { kind: 'executioner', points: 1000, completed: false },
+        { kind: 'royal-death-penalty', unitIds: ['royal-unit'], points: -1000, completed: false }
+    ];
+    const priorityEscape = bots.plan(state).find(order => order.pieceId === 'royal');
+    assert(priorityEscape && Math.max(Math.abs(priorityEscape.to[0] - 5),
+        Math.abs(priorityEscape.to[1] - 6)) > 1,
+    'Immediate Royal safety overrides high-value missions, objectives, and a death penalty');
+    state.biomes = Array.from({ length: 12 }, () => Array(12).fill('mountain'));
+    state.biomes[5][5] = 'plains';
+    state.biomes[5][6] = 'plains';
+    assert(!bots.plan(state).some(order => order.pieceId === 'royal'),
+        'An exposed Royal does not pursue rewards when no legal safe escape exists');
+    state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
     state.board[5][6] = [];
+    state.missions.missions = [];
+    state.objectives = [];
     state.missions.missions = [{ kind: 'hold-nearby', status: 'active',
         targetUnit: { id: 'royal-unit' }, square: [5, 8] }];
     const move = bots.plan(state).find(order => order.pieceId === 'royal');

@@ -10,10 +10,12 @@ for (const name of ['constants', 'models', 'map-geometry', 'board-utils', 'battl
 vm.runInContext(`
     const gameState = {
         boardSize: 12, round: 1, phase: 'PLANNING', multiplayer: true, turnIndex: 0,
+        victoryPoints: 24,
         resourceProductionInterval: 4,
         fogSight: 'small',
         board: Array.from({ length: 12 }, () => Array(12).fill(null)),
         biomes: Array.from({ length: 12 }, () => Array(12).fill('plains')),
+        hillHeld: Array.from({ length: 12 }, () => Array(12).fill(null)),
         activePlayers: [true, true, false, false],
         eliminated: [false, false, true, true],
         diplomacy: [{ players: [0, 1], status: 'war', requestedBy: null }],
@@ -26,6 +28,12 @@ vm.runInContext(`
         luckyCards: [[{ id: 'my-card' }], [{ id: 'secret-card' }], [], []],
         objectiveIntel: [[], [], [], []],
         plans: [[{ pieceId: 'own' }], [{ pieceId: 'secret-plan' }], [], []],
+        botGoalAssignments: [[{ unitId: 'my-unit', assignmentKey: 'mission:0',
+            continuityKey: 'mission:0:stay-still',
+            square: [2, 2], lastSquare: [1, 1], completedSteps: 1 }],
+        [{ unitId: 'secret-unit', assignmentKey: 'mission:1',
+            continuityKey: 'mission:1:secret',
+            square: [8, 8], lastSquare: [7, 7], completedSteps: 2 }], [], []],
         retreating: [[], [{ id: 'secret-retreat' }], [], []]
     };
     gameState.builderProgress = [
@@ -36,10 +44,14 @@ vm.runInContext(`
         id: 'own', player: 1, type: 'p',
         contents: [{ id: 'my-unit', player: 1, type: 'p', resourceStore: { gold: 3 } }]
     };
+    gameState.biomes[1][1] = 'hill';
+    gameState.hillHeld[1][1] = { player: 1, ids: ['my-unit'] };
     gameState.board[1][2] = {
         id: 'visible', player: 2, type: 'p',
         contents: [{ id: 'visible-unit', player: 2, type: 'p', resourceStore: { gold: 99 } }]
     };
+    gameState.biomes[1][2] = 'hill';
+    gameState.hillHeld[1][2] = { player: 2, ids: ['visible-unit'] };
     gameState.biomes[2][2] = 'forest';
     gameState.board[2][2] = {
         id: 'forest-enemy', player: 2, type: 'p',
@@ -54,6 +66,8 @@ vm.runInContext(`
         contents: [{ id: 'tower', player: 2, type: 'r' },
             { id: 'hidden-garrison', player: 2, type: 'p' }]
     };
+    gameState.biomes[9][9] = 'hill';
+    gameState.hillHeld[9][9] = { player: 2, ids: ['hidden-garrison'] };
     gameState.sieges = [{ id: 'siege', towerSquare: [9, 9], towerTimer: 2, attackers: [
         { player: 1, pieceId: 'own', sourceSquare: [1, 1], timer: 1 },
         { player: 2, pieceId: 'hidden', sourceSquare: [10, 10], timer: 1 }
@@ -64,6 +78,8 @@ const observe = vm.runInContext('getBotObservation', context);
 const observation = observe(1);
 assert.equal(observation.resourceProductionInterval, 4,
     'The public resource-production schedule is available to the bot');
+assert.equal(observation.victoryPoints, 24,
+    'The public victory threshold is available for conservative objective timing');
 assert.equal(observation.board[1][2][0].id, 'visible');
 assert.equal(observation.visibility[2][2],
     vm.runInContext('getTerritoryDistance([1, 1], [2, 2]) <= 1', context));
@@ -76,11 +92,19 @@ assert.equal(observation.board[9][9][0].contents[0].id, 'visible:9:9:2:0');
 assert.equal(observation.board[1][2][0].contents[0].id, 'visible:1:2:2:0',
     'Visible enemy unit identities remain hidden without Bishop inspection');
 assert.equal(observation.board[1][2][0].contents[0].resourceStore, undefined);
+assert.deepEqual(Array.from(observation.hillHeld[1][1][0].unitIds), ['my-unit'],
+    'Known held-hill units are available for the bot own forces');
+assert.equal(observation.hillHeld[1][2].length, 0,
+    'Opponent hill history remains private even when its current stack is visible');
+assert.equal(observation.hillHeld[9][9].length, 0,
+    'Hill retention does not reveal a concealed castle garrison');
 assert.equal(observation.resources[1], null);
 assert.equal(observation.objectives[0].kind, 'army');
 assert.equal(observation.missions.missions[0].kind, 'stay-still');
 assert.equal(observation.luckyCards[0].id, 'my-card');
 assert.equal(observation.plans[0].pieceId, 'own');
+assert.equal(observation.goalAssignments[0].unitId, 'my-unit',
+    'Only the bot own prior goal assignments are observable');
 assert.equal(observation.retreating.length, 0);
 assert.deepEqual(Array.from(observation.builderProgress.castles), ['own-castle']);
 assert.equal(observation.resourceSites.length, 1);
@@ -90,14 +114,39 @@ assert.equal(observation.sieges[0].attackers.length, 1,
 
 observation.board[1][1][0].contents[0].type = 'q';
 observation.missions.missions[0].kind = 'changed';
+observation.goalAssignments[0].completedSteps = 99;
 observation.resources[0].gold = 0;
 observation.resourceSites[0].square[0] = 9;
 const fresh = observe(1);
 assert.equal(fresh.board[1][1][0].contents[0].type, 'p');
 assert.equal(fresh.missions.missions[0].kind, 'stay-still');
+assert.equal(fresh.goalAssignments[0].completedSteps, 1,
+    'Observed goal-assignment history is detached from host state');
 assert.equal(fresh.resources[0].gold, 3);
 assert.deepEqual(Array.from(fresh.resourceSites[0].square), [0, 1]);
 assert.throws(() => observe(3), /active player/);
+{
+    const historicalHostileMissions = [
+        { kind: 'attack-player', targetPlayer: 2 },
+        { kind: 'attack-unit', targetPlayer: 2, targetUnit: { id: 'legacy-attack', name: 'Horse', type: 'n' } },
+        { kind: 'kill-unit', targetPlayer: 2, targetUnit: { id: 'legacy-kill', name: 'Pawn', type: 'p' } },
+        { kind: 'capture-unit', targetPlayer: 2, targetUnit: { id: 'legacy-capture', name: 'Bishop', type: 'b' } },
+        { kind: 'kill-royal', targetPlayer: 2, targetUnit: { id: 'legacy-royal', name: 'King', type: 'k' } }
+    ].map(mission => ({ ...mission, points: 2, status: 'active' }));
+    const previousBatch = vm.runInContext('gameState.missionBatches[0]', context);
+    context.historicalHostileMissions = historicalHostileMissions;
+    vm.runInContext(`gameState.missionBatches[0] = {
+        startRound: 1, expiresRound: 12, missions: historicalHostileMissions
+    }`, context);
+    const snapshot = observe(1);
+    assert.deepEqual(JSON.parse(JSON.stringify(snapshot.missions.missions)), historicalHostileMissions,
+        'Historical hostile mission snapshots preserve target IDs, names, types, players, and status');
+    snapshot.missions.missions[1].targetUnit.id = 'mutated';
+    assert.equal(observe(1).missions.missions[1].targetUnit.id, 'legacy-attack',
+        'Historical hostile target snapshots are detached from host mission state');
+    context.previousMissionBatch = previousBatch;
+    vm.runInContext('gameState.missionBatches[0] = previousMissionBatch', context);
+}
 
 const plan = vm.runInContext('BotPlayers.plan', context);
 const bots = vm.runInContext('BotPlayers', context);
@@ -147,7 +196,7 @@ const originalPlan = JSON.stringify(plan(observe(1)));
 const originalInteractions = JSON.stringify(interactions(observe(1)));
 const originalBountyCapture = bountyCapture(observe(1));
 const originalBountyAlliance = bountyAlliance(observe(1));
-assert.equal(originalBountyCapture, 'execute', 'The expiring kill outweighs the Bounty');
+assert.equal(originalBountyCapture, 'execute', 'A higher-value expiring kill may outweigh an unfinished Bounty');
 assert.equal(originalBountyAlliance, false, 'The Bounty royal prevents a damaging alliance');
 vm.runInContext('gameState.missionBatches[0].missions[1].streak = 0', context);
 const originalInfeasiblePlan = JSON.stringify(plan(observe(1)));
@@ -159,10 +208,13 @@ vm.runInContext(`
         contents: [{ id: 'different-hidden-unit', player: 2, type: 'n' }] };
     gameState.board[9][9].contents.push({ id: 'another-hidden-garrison', player: 2, type: 'q',
         armour: 3, experience: 3 });
+    gameState.hillHeld[9][9].ids.push('another-hidden-garrison');
     gameState.resources[1].gold = 123456;
     gameState.objectives[1] = [{ kind: 'another-secret' }];
     gameState.missionBatches[1] = { missions: [{ kind: 'another-secret' }] };
     gameState.plans[1] = [{ pieceId: 'another-secret-plan' }];
+    gameState.botGoalAssignments[1] = [{ unitId: 'another-secret-unit',
+        assignmentKey: 'mission:secret', square: [0, 0], lastSquare: [0, 1], completedSteps: 100 }];
     gameState.builderProgress[1].castles.push('another-secret-castle');
 `, context);
 assert.equal(JSON.stringify(observe(1)), originalView, 'Hidden state changes do not alter the observation');
@@ -181,6 +233,8 @@ vm.runInContext('gameState.sieges = originalSieges', context);
 vm.runInContext("gameState.board[1][1].contents.push({ id: 'bishop', player: 1, type: 'b' })", context);
 assert.equal(observe(1).board[1][2][0].contents[0].id, 'visible-unit',
     'An adjacent Bishop can inspect visible enemy units');
+assert.equal(observe(1).hillHeld[1][2].length, 0,
+    'Bishop inspection does not reveal an opponent stack’s hidden hill history');
 vm.runInContext('gameState.showResourcesToOthers = true', context);
 assert.equal(observe(1).resources[1].gold, 123456);
 vm.runInContext("gameState.sieges[0].attackers[1].pieceId = 'different-secret'", context);
@@ -375,4 +429,39 @@ for (const phase of ['embarking', 'disembarking', 'arrival']) {
 vm.runInContext('delete gameState.board[3][3].contents[0].riverTransit', context);
 assert(plan(observe(1)).some(order => order.pieceId === 'waiting-boat' && !order.prisonerAction),
     'The stack can pursue its mission once the transition ends');
+vm.runInContext(`
+    gameState.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    gameState.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+    gameState.biomes[4][5] = 'forest';
+    gameState.board[4][4] = { id: 'monopoly-raider', player: 1, type: 'p',
+        contents: [{ id: 'monopoly-pawn', player: 1, type: 'p' }] };
+    gameState.board[4][5] = { id: 'monopoly-tower', player: 2, type: 'r', contents: [
+        { id: 'enemy-tower', player: 2, type: 'r', gate: [0, -1] },
+        { id: 'hidden-garrison', player: 2, type: 'p' }
+    ] };
+    gameState.diplomacy[0].status = 'war';
+    gameState.provinceResources = Array(16).fill(null);
+    gameState.provinceResources[5] = { type: 'gold', row: 4, column: 4 };
+    gameState.provinceResources[0] = { type: 'wood', row: 0, column: 0 };
+    gameState.objectives[0] = [{ kind: 'monopolist', resourceTypes: ['gold', 'wood'],
+        points: 12, completed: false }];
+    gameState.missionBatches[0] = { missions: [] };
+    gameState.resources[0] = { food: 5, wood: 5 };
+    gameState.showResourcesToOthers = false;
+    gameState.sieges = [];
+    gameState.round = 1;
+`, context);
+const monopolyView = JSON.stringify(observe(1));
+const monopolyPlan = JSON.stringify(plan(observe(1)));
+assert(plan(observe(1)).some(order => order.pieceId === 'monopoly-raider' &&
+    order.to.join(':') === '4:5'), 'The observed raider seeks the controlling Tower');
+vm.runInContext(`
+    gameState.board[4][5].contents.push({ id: 'secret-guard', player: 2, type: 'q' });
+    gameState.resources[1] = { gold: 98765 };
+    gameState.plans[1] = [{ pieceId: 'secret-order' }];
+`, context);
+assert.equal(JSON.stringify(observe(1)), monopolyView,
+    'Hidden garrison, stockpile, and plans do not change the Monopolist observation');
+assert.equal(JSON.stringify(plan(observe(1))), monopolyPlan,
+    'Hidden garrison, stockpile, and plans do not change the Monopolist order');
 console.log('Bot observation tests passed.');

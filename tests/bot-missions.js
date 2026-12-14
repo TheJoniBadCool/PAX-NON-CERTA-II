@@ -23,6 +23,7 @@ vm.runInContext(`
             provinceResources: Array(16).fill(null),
             provinceFood: Array(16).fill(null), provinceFoodOwners: Array(16).fill(null),
             scores: [0, 0, 0, 0], resources: [{ food: 4, wood: 4 }, {}, {}, {}],
+            victoryPoints: 20,
             showResourcesToOthers: false, objectives: [[], [], [], []],
             builderProgress: Array.from({ length: 4 }, () => ({ castles: [], resources: [] })),
             missionPoints: [0, 0, 0, 0],
@@ -65,12 +66,140 @@ for (const size of [12, 16]) {
         'completed');
     vm.runInContext(`{
         setupBotMission(size);
+        const map = getTerritoryMap(size);
+        const start = map.provinceCells.findIndex(province => province === 5);
+        const source = [Math.floor(start / size), start % size];
+        const traveller = gameState.board[1][1];
+        gameState.board[1][1] = {
+            id: 'home-castle', player: 1, type: 'r',
+            contents: [{ id: 'home-tower', player: 1, type: 'r',
+                castleId: 'home-castle', gate: [0, 1] }]
+        };
+        gameState.board[source[0]][source[1]] = traveller;
+        gameState.missionBatches[0].missions = [{
+            kind: 'return-unit', status: 'active', targetUnit: { id: 'horse' },
+            province: 0, points: 3
+        }];
+        for (let round = 1; round <= 12; round++) {
+            gameState.round = round;
+            const order = BotPlayers.plan(getBotObservation(1)).find(entry =>
+                entry.pieceId === 'traveller');
+            if (order) {
+                const piece = gameState.board[order.from[0]][order.from[1]];
+                const destination = gameState.board[order.to[0]][order.to[1]];
+                if (destination) destination.contents.push(...piece.contents);
+                else gameState.board[order.to[0]][order.to[1]] = piece;
+                gameState.board[order.from[0]][order.from[1]] = null;
+            }
+            updateMissionProgress(round);
+            if (gameState.missionPoints[0] === 3) break;
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A bot returns the named unit to its owned destination on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        const map = getTerritoryMap(size);
+        const target = map.provinceCells.findIndex(province => province === 5);
+        const targetSquare = [Math.floor(target / size), target % size];
+        gameState.board[targetSquare[0]][targetSquare[1]] = {
+            id: 'enemy-castle', player: 2, type: 'r',
+            contents: [{ id: 'enemy-tower', player: 2, type: 'r',
+                castleId: 'enemy-castle', gate: [0, 1] }]
+        };
+        gameState.missionBatches[0].missions = [{
+            kind: 'enter-enemy-province', status: 'active', targetPlayer: 2,
+            targetUnit: { id: 'horse' }, province: 5, points: 3
+        }];
+        for (let round = 1; round <= 12; round++) {
+            gameState.round = round;
+            const order = BotPlayers.plan(getBotObservation(1)).find(entry =>
+                entry.pieceId === 'traveller');
+            if (order) {
+                const piece = gameState.board[order.from[0]][order.from[1]];
+                const destination = gameState.board[order.to[0]][order.to[1]];
+                if (destination) destination.contents.push(...piece.contents);
+                else gameState.board[order.to[0]][order.to[1]] = piece;
+                gameState.board[order.from[0]][order.from[1]] = null;
+            }
+            updateMissionProgress(round);
+            if (gameState.missionPoints[0] === 3) break;
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A bot enters the named opponent province on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        const map = getTerritoryMap(size);
+        const start = map.provinceCells.findIndex(province => province === 5);
+        const source = [Math.floor(start / size), start % size];
+        const home = map.provinceCells.findIndex(province => province === 0);
+        const homeSquare = [Math.floor(home / size), home % size];
+        const traveller = gameState.board[1][1];
+        gameState.board[1][1] = null;
+        gameState.board[source[0]][source[1]] = traveller;
+        gameState.board[homeSquare[0]][homeSquare[1]] = {
+            id: 'fallback-home', player: 1, type: 'r',
+            contents: [{ id: 'fallback-tower', player: 1, type: 'r',
+                castleId: 'fallback-home', gate: [0, 1] }]
+        };
+        gameState.missionBatches[0].missions = [{
+            kind: 'fallback', status: 'active', units: [{ id: 'horse' }],
+            all: false, points: 3
+        }];
+        for (let round = 1; round <= 12; round++) {
+            gameState.round = round;
+            const order = BotPlayers.plan(getBotObservation(1)).find(entry =>
+                entry.pieceId === 'traveller');
+            if (order) {
+                const piece = gameState.board[order.from[0]][order.from[1]];
+                const destination = gameState.board[order.to[0]][order.to[1]];
+                if (destination) destination.contents.push(...piece.contents);
+                else gameState.board[order.to[0]][order.to[1]] = piece;
+                gameState.board[order.from[0]][order.from[1]] = null;
+            }
+            updateMissionProgress(round);
+            if (gameState.missionPoints[0] === 3) break;
+        }
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A bot falls back to owned territory on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
+        const map = getTerritoryMap(size);
+        const target = map.provinceCells.findIndex(province => province === 5);
+        const targetSquare = [Math.floor(target / size), target % size];
+        gameState.board[targetSquare[0]][targetSquare[1]] = {
+            id: 'capture-target', player: 2, type: 'r',
+            contents: [{ id: 'capture-target-tower', player: 2, type: 'r',
+                castleId: 'capture-target' }]
+        };
+        gameState.missionBatches[0].missions = [{
+            kind: 'capture-castle', status: 'active', targetPlayer: 2,
+            castleId: 'capture-target', square: targetSquare, points: 3
+        }];
+        updateMissionProgress(1);
+        if (gameState.missionPoints[0] !== 0) {
+            throw new Error('Occupying a hostile castle was mistaken for capturing it');
+        }
+        gameState.board[targetSquare[0]][targetSquare[1]].player = 1;
+        gameState.board[targetSquare[0]][targetSquare[1]].contents[0].player = 1;
+        updateMissionProgress(2);
+    }`, context);
+    assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 3,
+        `A capture-castle mission scores only after ownership changes on a ${size}x${size} board`);
+    vm.runInContext(`{
+        setupBotMission(size);
         const step = size / 4;
         gameState.board[step + 2][step] = { id: 'enemy-tower', player: 2, type: 'r',
             contents: [{ id: 'enemy-castle', player: 2, type: 'r', gate: [0, 1] }] };
+        gameState.provinceResources[5] = [{
+            type: 'wood', productionChance: 1, row: step + 1, column: step + 1
+        }];
         gameState.missionBatches[0].missions = [{
             kind: 'raid-count', status: 'active', targetPlayer: 2,
-            province: 5, square: [step + 1, step + 1], required: 4, turns: 0, points: 3
+            province: 5, resourceType: 'wood', square: [step + 1, step + 1],
+            required: 4, turns: 0, points: 3
         }];
     }`, context);
     for (let round = 1; round <= 12; round++) {
@@ -96,12 +225,16 @@ for (const size of [12, 16]) {
         gameState.board[1][1] = null;
         gameState.board[step + 2][step] = { id: 'enemy-tower', player: 2, type: 'r',
             contents: [{ id: 'enemy-castle', player: 2, type: 'r', gate: [0, 1] }] };
+        gameState.provinceResources[5] = [{
+            type: 'wood', productionChance: 1, row: step + 1, column: step + 1
+        }];
         gameState.round = 11;
         gameState.missionBatches[0].missions = [
             { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'horse' },
                 square: [step + 1, step + 2], required: 1, streak: 0, points: 2 },
             { kind: 'raid-count', status: 'active', targetPlayer: 2, province: 5,
-                square: [step + 1, step + 1], required: 4, turns: 1, points: 3 }
+                resourceType: 'wood', square: [step + 1, step + 1],
+                required: 4, turns: 1, points: 3 }
         ];
         const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
         if (!order || order.to[0] !== step + 1 || order.to[1] !== step + 2) {
@@ -348,6 +481,37 @@ for (const size of [12, 16]) {
         `An immediate return preserves the streak and scores at refresh on a ${size}x${size} board`);
     vm.runInContext(`{
         setupBotMission(size);
+        const target = { id: 'named-kill-target', player: 2, type: 'n' };
+        const mission = { kind: 'kill-unit', status: 'active', targetPlayer: 2,
+            targetUnit: { id: target.id }, points: 4 };
+        gameState.missionBatches[0].missions = [mission];
+        gameState.board[5][5] = { id: 'target-stack', player: 2, type: 'n', contents: [target] };
+        updateMissionProgress(1);
+        if (mission.status !== 'active') throw new Error('A living target completed its kill mission');
+        gameState.round = 2;
+        gameState.board[5][5] = null;
+        updateMissionProgress(2);
+        if (mission.status !== 'active') throw new Error('A temporarily absent target counted as killed');
+        gameState.round = 3;
+        gameState.retreating[1] = [{ player: 2, contents: [target] }];
+        updateMissionProgress(3);
+        if (mission.status !== 'active') throw new Error('A retreating target counted as killed');
+        gameState.round = 4;
+        gameState.retreating[1] = [];
+        gameState.board[1][1].contents.push({ ...target, player: 1,
+            originalPlayer: 2, prisonerOf: 1 });
+        updateMissionProgress(4);
+        if (mission.status !== 'active') throw new Error('A captured target counted as killed');
+        gameState.round = 5;
+        gameState.board[1][1].contents.pop();
+        gameState.deadPieces[1].push(target);
+        updateMissionProgress(5);
+        if (mission.status !== 'completed' || gameState.missionPoints[0] !== 4) {
+            throw new Error('A confirmed dead target did not complete and score its kill mission');
+        }
+    }`, context);
+    vm.runInContext(`{
+        setupBotMission(size);
         const unit = { id: 'enemy', player: 2, type: 'n' };
         gameState.missionBatches[0].missions = [
             { kind: 'capture-unit', status: 'active', targetPlayer: 2,
@@ -400,10 +564,50 @@ for (const size of [12, 16]) {
     }`, context);
     assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 8,
         `A bot earns hold and higher-value kill points on a ${size}x${size} board`);
+    for (const captureRound of [4, 5]) {
+        context.captureRound = captureRound;
+        vm.runInContext(`{
+            setupBotMission(size);
+            gameState.round = captureRound;
+            const royal = { id: 'deadline-royal', player: 2, type: 'q' };
+            const mission = { kind: 'hold-prisoner', status: 'active', targetPlayer: 2,
+                targetUnit: { id: royal.id }, streak: 7, points: 3 };
+            gameState.missionBatches[0].missions = [mission];
+            const view = getBotObservation(1);
+            const goal = { square: [1, 2], weight: 35, mission: view.missions.missions[0] };
+            const value = BotPlayers.scoreGoal(view, goal, 1, null);
+            if ((value > 0) !== (captureRound === 4)) {
+                throw new Error('Prisoner pursuit deadline did not match capture timing');
+            }
+            gameState.phase = 'RESOLVING';
+            gameState.captureRecipient = gameState.board[1][1];
+            gameState.pendingCapture = {
+                id: 'deadline-capture', player: 1, contents: [royal], destination: [1, 1]
+            };
+            if (!decideCapture(1, 'deadline-capture', royal.id, 'keep')) {
+                throw new Error('Capture rejected');
+            }
+            for (let round = captureRound; round <= 12; round++) {
+                gameState.round = round;
+                finishMissionRound(round);
+                if (round === captureRound && mission.streak !== 0) {
+                    throw new Error('Recapture did not reset the previous custody streak');
+                }
+            }
+        }`, context);
+        assert.equal(vm.runInContext('gameState.missionPoints[0]', context),
+            captureRound === 4 ? 3 : -2,
+            `Prisoner capture in round ${captureRound} ${captureRound === 4 ? 'scores' : 'expires'} on ${size}x${size}`);
+        assert.equal(vm.runInContext('gameState.missionBatches[0].missions.length', context), 0,
+            'The completed or expired hold is removed at refresh');
+    }
     vm.runInContext(`{
         setupBotMission(size);
         const royal = { id: 'bounty-target', player: 2, type: 'q' };
-        gameState.objectives[0] = [{ kind: 'bounty', points: 6, completed: false }];
+        gameState.objectives[0] = [
+            { kind: 'bounty', points: 6, completed: false },
+            { kind: 'executioner', points: 4, completed: false }
+        ];
         gameState.missionBatches[0].expiresRound = 10;
         gameState.missionBatches[0].missions = [{ kind: 'kill-unit', status: 'active',
             targetPlayer: 2, targetUnit: { id: royal.id }, points: 3 }];
@@ -437,9 +641,12 @@ for (const size of [12, 16]) {
         updateMissionProgress(10);
         gameState.round = 11;
         updateObjectiveScores();
+        if (gameState.executionCounts[0] !== 1 || gameState.objectives[0][1].completed !== true) {
+            throw new Error('The real prisoner execution did not advance and score Executioner');
+        }
     }`, context);
-    assert.equal(vm.runInContext('gameState.scores[0]', context), 9,
-        `A bot scores Bounty before an expiring kill through real capture and prisoner rules on ${size}x${size}`);
+    assert.equal(vm.runInContext('gameState.scores[0]', context), 13,
+        `A bot scores Bounty before a real prisoner execution advances Executioner on ${size}x${size}`);
     for (const inRetreat of [false, true]) {
         context.inRetreat = inRetreat;
         vm.runInContext(`{
@@ -492,14 +699,14 @@ for (const size of [12, 16]) {
         gameState.pendingCapture = { id: 'bounty-capture', player: 1, contents: [royal], destination: [1, 1] };
         const fate = BotPlayers.captureFate(getBotObservation(1), royal);
         if (fate !== 'execute' || !decideCapture(1, 'bounty-capture', royal.id, fate)) {
-            throw new Error('Bot did not choose the higher-value expiring kill');
+            throw new Error('Bot did not choose the higher-value expiring kill over Bounty');
         }
         updateMissionProgress(1);
         gameState.round = 2;
         updateObjectiveScores();
     }`, context);
     assert.equal(vm.runInContext('gameState.scores[0]', context), 3,
-        `A bot scores the higher-value expiring kill instead of Bounty on ${size}x${size}`);
+        `A bot scores a higher-value expiring kill instead of Bounty on ${size}x${size}`);
     vm.runInContext(`{
         setupBotMission(size);
         const prisoner = { id: 'enemy', player: 1, type: 'n', originalPlayer: 2,

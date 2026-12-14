@@ -63,7 +63,7 @@ const context = vm.createContext({
     'capital-rules', 'battle-rules',
     'siege-rules', 'movement-rules', 'planning-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'mission-rules',
     'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'mercenaries', 'status-ui',
-    'province-food', 'allied-resolution', 'path-planning', 'game'
+    'province-food', 'allied-resolution', 'path-planning', 'bot-observation', 'bot-players', 'game'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.animatePlannedMovements = async () => {};
 context.renderMapPreview = () => {};
@@ -71,13 +71,14 @@ const api = vm.runInContext(`({
     state: gameState, startNewGame, initializeObjectives, updateObjectiveScores, getObjectiveLabel, getBuilderProgress, reconcileCapitals,
     resolveObjectiveRound, resolveAllMoves, processCollisionGroup, renderObjectives,
     initializeMissions, issueMissionBatches, finishMissionRound, updateMissionProgress,
-    getMissionBalanceWeight, chooseWeightedMissionEntry, MISSION_POINTS_BY_KIND,
+    getMissionBalanceWeight, chooseWeightedMissionEntry,
     recordMissionBattle, recordMissionAttack, recordMissionRaid, recordMissionCastleOwnership,
     recordMissionSiegeStart, recordMissionSiegeCancel, recordMissionCapture,
     recordMissionPrisonerRelease, recordDefendorCastleLoss,
     recordPacifistAttack, recordPacifistBattle,
     getMissionTargetSquares, getMissionLabel, resolveResourceProduction, registerSiegeStarts,
-    beginCaptureChoices, decideCapture, restorePrisoner,
+    getBotObservation, planBot: BotPlayers.plan, getValidMovesForPiece,
+    beginCaptureChoices, decideCapture, restorePrisoner, releaseAlliancePrisoners,
     confirmCustomSetup, showCustomSetup, generateCustomMapPreview, isValidSavedSetup,
     queueUnmergePlan, players: PLAYERS,
     getCustomMapSignature, ensureCustomMap, refreshCustomMapPreview,
@@ -159,19 +160,6 @@ function changeCastleOwner(castleId, player) {
 
 function testMissionGeneration() {
     {
-        const rewardGroups = [
-            [1, ['no-attack-player', 'release-prisoner', 'no-siege-castle', 'return-unit']],
-            [2, ['attack-player', 'avoid-player', 'attack-unit', 'protect-unit', 'avoid-kill',
-                'stay-still', 'hold-nearby', 'free-prisoner', 'protect-castle', 'cancel-siege',
-                'hold-unit-group-castle', 'fallback', 'hold-province', 'enter-enemy-province']],
-            [3, ['kill-unit', 'capture-unit', 'avoid-capture', 'kill-royal', 'hold-prisoner',
-                'raid-count', 'protect-resource', 'capture-castle', 'keep-enemies-out']]
-        ];
-        for (const [points, kinds] of rewardGroups) {
-            for (const kind of kinds) {
-                assert.equal(api.MISSION_POINTS_BY_KIND[kind], points, `${kind}: difficulty-based reward`);
-            }
-        }
         assert.equal(api.getMissionBalanceWeight(0, 0), 1);
         assert.equal(api.getMissionBalanceWeight(0, 5), 3);
         assert.equal(api.getMissionBalanceWeight(0, 10), 5);
@@ -214,8 +202,8 @@ function testMissionGeneration() {
             });
             const counts = new Map();
             for (const mission of state.missionBatches[0].missions) {
-                assert.equal(mission.points, api.MISSION_POINTS_BY_KIND[mission.kind],
-                    `${mission.kind}: generated missions use difficulty-based rewards`);
+                assert.equal(mission.points, Math.max(1, Math.round(state.victoryPoints * 0.05)),
+                    `${mission.kind}: every generated mission uses five percent of the victory threshold`);
                 const target = mission.kind === 'cancel-siege'
                     ? Number(mission.siegeId.slice(-1)) : mission.targetPlayer;
                 const key = `${mission.kind}:${target}`;
@@ -295,14 +283,21 @@ function testMissionGeneration() {
                 if (mission.kind === 'hold-unit-group-castle') {
                     towerHoldGroups.add([...mission.targetTypes].sort().join(','));
                 }
-                assert.equal(mission.points, api.MISSION_POINTS_BY_KIND[mission.kind]);
-                assert([1, 2, 3].includes(mission.points));
+                assert.equal(mission.points, Math.max(1, Math.round(state.victoryPoints * 0.05)));
                 if (mission.required) assert([2, 3, 4, 6, 12].includes(mission.required) ||
                     mission.required >= 4 && mission.required <= 8);
                 if (mission.kind === 'raid-count') assert.equal(mission.required, 4);
                 if (mission.kind === 'hold-unit-group-castle') assert.equal(mission.required, 6);
             });
         }
+    }
+    for (const [victoryPoints, expectedMissionPoints] of [[40, 2], [1, 1]]) {
+        state.victoryPoints = victoryPoints;
+        state.missionBatches = [null, null, null, null];
+        api.issueMissionBatches(1, () => 0);
+        assert(state.missionBatches.filter(Boolean).flatMap(batch => batch.missions)
+            .every(mission => mission.points === expectedMissionPoints),
+        `Missions use 5% of ${victoryPoints} victory points, with a one-point minimum`);
     }
     for (const kind of ['attack-player', 'attack-unit', 'kill-royal',
         'hold-prisoner', 'raid-count', 'fallback', 'hold-province',
@@ -447,6 +442,7 @@ async function run() {
     };
     for (let i = 0; i < 200; i++) {
         start(i % 2 ? 2 : 4);
+        state.victoryPoints = 100;
         state.provinceResources[0] = { type: 'gold', productionChance: 100 };
         api.initializeObjectives();
         assert(state.objectives.flat().filter(objective => objective.kind === 'pacifist').length <= 1,
@@ -460,6 +456,8 @@ async function run() {
             generatedCounts.add(objectives.length);
             const randomObjectives = objectives.slice(0, 3);
             const penalties = objectives.slice(3);
+            assert.equal(randomObjectives.reduce((sum, objective) => sum + objective.points, 0), 60,
+                'The three permanent objectives add up to sixty percent of the victory threshold');
             assert.equal(new Set(randomObjectives.map(objective => objective.kind)).size, 3,
                 'A player cannot receive the same permanent positive objective twice');
             assert(randomObjectives.filter(objective => objective.kind === 'defendor').length <= 1,
@@ -470,7 +468,8 @@ async function run() {
             randomObjectives.forEach(objective => {
                 generatedKinds.add(objective.kind);
                 generatedPoints.add(Math.abs(objective.points));
-                assert(objective.points >= 6 && objective.points <= 12);
+                assert(objective.points >= 15 && objective.points <= 25,
+                    'Each permanent objective is worth 15% to 25% of the victory threshold');
                 assert(['expansionist', 'monopolist', 'richest', 'army', 'executioner', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist'].includes(objective.kind));
                 if (objective.kind === 'defendor') {
                     assert(objective.completed);
@@ -508,14 +507,22 @@ async function run() {
     }
     context.Math.random = Math.random;
     assert.deepEqual([...generatedCounts], [6]);
-    assert.deepEqual([...generatedPoints].sort((a, b) => a - b), [6, 7, 8, 9, 10, 11, 12]);
+    assert([...generatedPoints].every(points => points >= 15 && points <= 25));
     for (const kind of ['expansionist', 'monopolist', 'richest', 'army', 'executioner', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist']) {
         assert(generatedKinds.has(kind), `Expected random objective kind ${kind}`);
     }
     assert(!generatedKinds.has('castle-lord'), 'Castle Lord is no longer a random objective');
 
     start(4);
+    state.victoryPoints = 24;
     api.initializeObjectives();
+    state.objectives.filter((_, index) => state.activePlayers[index]).forEach(objectives => {
+        const points = objectives.slice(0, 3).map(objective => objective.points);
+        assert(points.every(Number.isInteger), 'Permanent objective rewards are integers');
+        assert(points.every(value => value >= 1), 'Permanent objectives always award at least one point');
+        assert(Math.abs(points.reduce((sum, value) => sum + value, 0) - 24 * 0.6) <= 1,
+            'Rounded objective rewards stay within one point of sixty percent of the threshold');
+    });
     const otherPlayersObjectives = state.objectives.slice(1).map(objectives => JSON.stringify(objectives));
     api.initializeObjectives(0);
     assert.equal(new Set(state.objectives[0].slice(0, 3).map(objective => objective.kind)).size, 3,
@@ -544,6 +551,11 @@ async function run() {
     state.executionCounts = [0, 0, 0, 0];
     api.updateObjectiveScores();
     assert.equal(state.scores[1], 0, 'No executions means no Executioner lead');
+    assert.equal(api.getObjectiveLabel({ kind: 'conquer' }), 'Control the named Castle');
+    assert.equal(api.getObjectiveLabel({ kind: 'lose' }), 'You lost the named Castle');
+    assert.equal(api.getObjectiveLabel({ kind: 'death' }), 'Death: target player unavailable');
+    assert.equal(api.getObjectiveLabel({ kind: 'plotter' }),
+        'Plotter: capture the named King and Queen');
 
     state.executionCounts[0] = 4;
     start();
@@ -661,7 +673,7 @@ async function run() {
     api.initializeObjectives();
     assert.equal(state.objectives[0].filter(objective => objective.kind === 'defendor').length, 1);
     const defendor = state.objectives[0].find(objective => objective.kind === 'defendor');
-    assert(defendor.points >= 6 && defendor.points <= 12);
+    assert(defendor.points >= 3 && defendor.points <= 5);
     assert.equal(state.scores[0], state.objectives[0].reduce((score, objective) =>
         score + (objective.completed ? objective.points : 0), 0),
     'Completed objectives score immediately, even for a starting Horde');
@@ -691,14 +703,21 @@ async function run() {
     assert.equal(state.scores[0], 0, 'Recapture cannot restore Defendor');
 
     start();
-    state.objectives = [[], [{ kind: 'defendor', label: 'Defendor', points: 4, completed: true }], [], []];
+    state.objectives = [
+        [{ kind: 'pacifist', label: 'Pacifist', points: 6, completed: true }],
+        [{ kind: 'defendor', label: 'Defendor', points: 4, completed: true }],
+        [], []
+    ];
     api.reconcileProvinceFood();
     state.provinceFood[4] = 2;
     state.luckyCards[0] = [{ id: 'sabotage-test', type: 'sabotage' }];
     assert.equal(api.useLuckyCard(1, 'sabotage-test', 4), null);
     assert(state.objectives[1][0].castleLost, 'Planning-phase sabotage records rebellion immediately');
+    assert(!state.objectives[0][0].attackedPlayer,
+        'A hostile planning card is not a direct attack under the Pacifist rules');
     api.updateObjectiveScores();
     assert.equal(state.scores[1], 0);
+    assert.equal(state.scores[0], 6, 'Special actions do not fail Pacifist');
 
     start();
     state.objectives = [[{ kind: 'defendor', label: 'Defendor', points: 4, completed: true }], [], [], []];
@@ -918,9 +937,25 @@ async function run() {
     state.provinceResources[4] = null;
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 10, 'Controlling every remaining site establishes a monopoly');
+    state.objectives[0][3] = { kind: 'monopolist', resourceType: 'gold', points: 6 };
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 10, 'Legacy singular resourceType snapshots retain their monopoly score');
+    state.objectives[0][3] = { kind: 'monopolist', points: 6 };
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 4, 'A snapshot without either resource field is incomplete, not an error');
+    state.objectives[0][3] = { kind: 'monopolist', resourceTypes: ['gold'], points: 6 };
     state.provinceResources[0] = null;
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 4, 'A nonexistent resource is not a monopoly');
+    state.objectives[0] = [
+        { kind: 'death', points: 6 },
+        { kind: 'conquer', points: 6 },
+        { kind: 'lose', points: -6 }
+    ];
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 0, 'Legacy objectives missing their named unit or Castle remain incomplete');
+    assert(state.objectives[0].every(objective => !objective.completed),
+        'Missing objective references do not become false death or Castle-loss successes');
 
     start();
     state.provinceResources = Array(16).fill(null);
@@ -936,6 +971,43 @@ async function run() {
     api.updateObjectiveScores();
     assert.deepEqual([...state.scores.slice(0, 2)], [2, 3],
         'Players can complete distinct resource monopolies simultaneously');
+
+    start();
+    state.provinceResources = Array(16).fill(null);
+    state.provinceResources[0] = [{ type: 'wood', productionChance: 100, row: 1, column: 0 }];
+    state.provinceResources[4] = [{ type: 'gold', productionChance: 100, row: 4, column: 1 }];
+    state.resourceProductionInterval = 1;
+    state.lastResourceProductionRound = 0;
+    state.objectives = [[{ kind: 'monopolist', resourceTypes: ['gold', 'wood'],
+        points: 12, completed: false }], [], [], []];
+    const monopolyRaider = state.board[0][10];
+    state.board[0][10] = null;
+    state.board[4][1] = monopolyRaider;
+    const monopolyTower = state.board[4][0];
+    monopolyTower.contents.find(unit => unit.type === 'r').gate = [0, 1];
+    state.biomes[4][1] = 'plains';
+    const monopolyStore = api.getUnitResourceStore(state.board[0][0].contents[0], true);
+    monopolyStore.food = 2;
+    monopolyStore.wood = 2;
+    api.refreshResourceTotals();
+    api.resolveResourceProduction(1, () => 0);
+    assert.equal(state.resources[0].gold, 1, 'The occupying Pawn actually receives the raid production');
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 0, 'Raiding the site does not confer ownership or Monopolist points');
+    const monopolyOrder = api.planBot(api.getBotObservation(1)).find(order =>
+        order.pieceId === monopolyRaider.id);
+    assert(monopolyOrder && monopolyOrder.to.join(':') === '4:0' && !monopolyOrder.isUnmerge,
+        'The observed raider plans a whole-stack siege of the controlling Tower');
+    assert(api.getValidMovesForPiece(4, 1, monopolyRaider.id).some(square => square.join(':') === '4:0'),
+        'The normal movement rules accept the Tower gate');
+    const monopolySiege = { ...monopolyOrder, player: 1 };
+    api.registerSiegeStarts([monopolySiege]);
+    assert(monopolySiege.siegeStart, 'Normal siege rules accept and pay for the proposed siege');
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 0, 'Starting a siege still does not confer control');
+    changeCastleOwner(monopolyTower.contents[0].castleId, 1);
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], 12, 'A Tower ownership change scores the monopoly');
 
     start();
     state.provinceResources = Array(16).fill(null);
@@ -1165,6 +1237,11 @@ async function run() {
     api.renderObjectives();
     assert.equal(document.getElementById('temporary-objectives-summary').innerText,
         'Refresh after round 12 · −2 if none succeed (when available)');
+    state.victoryPoints = 40;
+    api.renderObjectives();
+    assert.equal(document.getElementById('temporary-objectives-summary').innerText,
+        'Refresh after round 12 · −4 if none succeed (when available)');
+    state.victoryPoints = 20;
     const previousMissionPoints = state.missionPoints[0];
     state.missionPoints[0] = 3;
     api.renderObjectives();
@@ -1642,6 +1719,15 @@ async function run() {
     api.finishMissionRound(12);
     assert.equal(state.missionPoints[0], -2, 'The expiration penalty applies only once');
 
+    for (const [victoryPoints, expectedPenalty] of [[40, -4], [10, -2]]) {
+        start();
+        state.victoryPoints = victoryPoints;
+        setBatch(0, [mission('attack-player', { targetPlayer: 2 })]);
+        api.finishMissionRound(12);
+        assert.equal(state.missionPoints[0], expectedPenalty,
+            `No mission success incurs 10% of ${victoryPoints} victory points, with a two-point minimum`);
+    }
+
     start();
     state.objectives = [[], [], [], []];
     const safe = mission('avoid-player', { targetPlayer: 2 });
@@ -1701,6 +1787,35 @@ async function run() {
     assert.equal(avoidKill.status, 'failed');
 
     start();
+    const neverCaptured = state.board[4][10].contents[0];
+    const impossibleCapture = mission('capture-unit', {
+        targetPlayer: 2, targetUnit: { id: neverCaptured.id, name: neverCaptured.name }
+    });
+    setBatch(0, [impossibleCapture]);
+    state.board[4][10] = null;
+    state.deadPieces[1].push(neverCaptured);
+    api.finishMissionRound(1);
+    assert.equal(impossibleCapture.status, 'failed',
+        'A capture mission fails when its target dies before the capture event');
+
+    start();
+    const doomedCaptive = {
+        ...state.board[4][10].contents[0], player: 1, originalPlayer: 2,
+        prisonerOf: 1, prisonerSinceRound: 1
+    };
+    state.board[0][0].contents.push(doomedCaptive);
+    const impossibleHold = mission('hold-prisoner', {
+        targetPlayer: 2, targetUnit: { id: doomedCaptive.id, name: doomedCaptive.name }, streak: 0
+    });
+    setBatch(0, [impossibleHold]);
+    api.finishMissionRound(1);
+    state.board[0][0].contents = state.board[0][0].contents.filter(unit => unit.id !== doomedCaptive.id);
+    state.deadPieces[1].push(doomedCaptive);
+    api.finishMissionRound(2);
+    assert.equal(impossibleHold.status, 'failed',
+        'A custody mission fails when its required captive dies');
+
+    start();
     const releasedEnemy = state.board[4][10].contents[0];
     state.board[4][10] = null;
     const enemyCaptive = {
@@ -1721,8 +1836,7 @@ async function run() {
     state.board[0][0].contents = state.board[0][0].contents.filter(unit => unit.id !== releasedEnemy.id);
     api.recordMissionPrisonerRelease(1, enemyCaptive);
     state.retreating[1].push({ player: 2, contents: [api.restorePrisoner(releasedEnemy)] });
-    state.board[4][0].contents = state.board[4][0].contents.filter(unit => unit.id !== ownCaptive.id);
-    state.retreating[0].push({ player: 1, contents: [api.restorePrisoner(ownCaptive)] });
+    api.releaseAlliancePrisoners(1, 2);
     api.finishMissionRound(1);
     assert.equal(releaseMission.status, 'completed', 'Releasing a held enemy prisoner fulfills its mission');
     assert.equal(freeMission.status, 'completed', 'An own piece released by any means fulfills its mission');
@@ -1775,6 +1889,46 @@ async function run() {
     assert.equal(state.missionPoints[0], 2, 'Completing the raid awards its permanent mission points');
     assert.equal(api.getMissionLabel(fourTurnRaid),
         "Raid Blue's Wood site on 4 non-consecutive turns (4/4)");
+
+    start();
+    state.provinceResources = Array(16).fill(null);
+    state.provinceResources[4] = [{ type: 'wood', row: 5, column: 1 }];
+    const legacyRaider = state.board[0][10];
+    state.board[0][10] = null;
+    state.board[5][1] = legacyRaider;
+    const productionRaid = mission('raid', {
+        targetPlayer: 2, province: 4, resourceType: 'wood', square: [5, 1]
+    });
+    setBatch(0, [productionRaid]);
+    api.recordMissionRaid(4, { type: 'wood' }, [5, 1], 2, [1], 1);
+    assert(productionRaid.triggered, 'A legacy raid triggers only for its matching production site');
+    api.finishMissionRound(1);
+    assert.equal(productionRaid.status, 'completed',
+        'Legacy raid completes from its production event, not occupied-round count');
+
+    start();
+    state.provinceResources = Array(16).fill(null);
+    state.provinceResources[4] = [{ type: 'wood', row: 5, column: 1 }];
+    const countRaider = state.board[0][10];
+    state.board[0][10] = null;
+    state.board[5][1] = countRaider;
+    const threeTurnRaid = mission('raid-three', {
+        targetPlayer: 2, province: 4, resourceType: 'wood', square: [5, 1],
+        required: 3, turns: 0
+    });
+    setBatch(0, [threeTurnRaid]);
+    api.finishMissionRound(1);
+    assert.equal(threeTurnRaid.turns, 1);
+    state.board[5][1] = null;
+    state.board[5][2] = countRaider;
+    api.finishMissionRound(2);
+    assert.equal(threeTurnRaid.turns, 1, 'A missed turn does not erase legacy three-turn raid progress');
+    state.board[5][2] = null;
+    state.board[5][1] = countRaider;
+    api.finishMissionRound(3);
+    api.finishMissionRound(4);
+    assert.equal(threeTurnRaid.status, 'completed',
+        'Legacy raid-three counts three qualifying rounds rather than waiting for production');
 
     start();
     const enemyTower = state.board[4][0];

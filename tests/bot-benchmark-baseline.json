@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "scenarioVersion": 1,
+  "seed": "baseline-v1",
+  "samplesPerCase": 4,
+  "boardSize": 12,
+  "botVersion": "c4cb1c580e76bfe788265d4a62f26193c96a0592a0f7ba87b5a5ef13cdd76cfc",
+  "results": [
+    { "seed": "baseline-v1:0", "kind": "hold-nearby", "unitType": "n", "source": [10, 3], "target": [8, 6], "completed": true, "completionRound": 6, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:0", "kind": "hold-nearby", "unitType": "p", "source": [10, 3], "target": [8, 6], "completed": true, "completionRound": 8, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:0", "kind": "hold-province", "unitType": "n", "source": [10, 3], "target": [8, 4], "completed": true, "completionRound": 5, "moves": 2, "missionPoints": 2 },
+    { "seed": "baseline-v1:0", "kind": "hold-province", "unitType": "p", "source": [10, 3], "target": [8, 4], "completed": true, "completionRound": 6, "moves": 2, "missionPoints": 2 },
+    { "seed": "baseline-v1:1", "kind": "hold-nearby", "unitType": "n", "source": [0, 2], "target": [4, 3], "completed": true, "completionRound": 7, "moves": 4, "missionPoints": 2 },
+    { "seed": "baseline-v1:1", "kind": "hold-nearby", "unitType": "p", "source": [0, 2], "target": [4, 3], "completed": true, "completionRound": 10, "moves": 4, "missionPoints": 2 },
+    { "seed": "baseline-v1:1", "kind": "hold-province", "unitType": "n", "source": [0, 2], "target": [4, 3], "completed": true, "completionRound": 6, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:1", "kind": "hold-province", "unitType": "p", "source": [0, 2], "target": [4, 3], "completed": true, "completionRound": 8, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:2", "kind": "hold-nearby", "unitType": "n", "source": [5, 0], "target": [3, 2], "completed": true, "completionRound": 6, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:2", "kind": "hold-nearby", "unitType": "p", "source": [5, 0], "target": [3, 2], "completed": true, "completionRound": 8, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:2", "kind": "hold-province", "unitType": "n", "source": [5, 0], "target": [3, 4], "completed": true, "completionRound": 6, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:2", "kind": "hold-province", "unitType": "p", "source": [5, 0], "target": [3, 4], "completed": true, "completionRound": 8, "moves": 3, "missionPoints": 2 },
+    { "seed": "baseline-v1:3", "kind": "hold-nearby", "unitType": "n", "source": [10, 9], "target": [10, 5], "completed": true, "completionRound": 7, "moves": 4, "missionPoints": 2 },
+    { "seed": "baseline-v1:3", "kind": "hold-nearby", "unitType": "p", "source": [10, 9], "target": [10, 5], "completed": true, "completionRound": 10, "moves": 4, "missionPoints": 2 },
+    { "seed": "baseline-v1:3", "kind": "hold-province", "unitType": "n", "source": [10, 9], "target": [9, 7], "completed": true, "completionRound": 4, "moves": 1, "missionPoints": 2 },
+    { "seed": "baseline-v1:3", "kind": "hold-province", "unitType": "p", "source": [10, 9], "target": [9, 7], "completed": true, "completionRound": 4, "moves": 1, "missionPoints": 2 }
+  ]
+}

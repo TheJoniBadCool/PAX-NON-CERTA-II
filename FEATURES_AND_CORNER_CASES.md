@@ -128,7 +128,11 @@ chess rules.
   Homewrecker, Plotter, or keeping other players out of owned territory.
   Builder bots prefer upgrades that add new progress; a higher-point Builder
   or Powerful objective can justify spending gold otherwise reserved for
-  Richest. Bots refill endangered provinces and reserve food in purchases and trades,
+  Richest. Powerful also raises the bot's minimum estimated odds for voluntary
+  attacks and increases its caution around visible threats in proportion to the
+  objective's points; hidden forces and future actions can still make an
+  apparently favorable battle unsafe. Bots refill endangered provinces and
+  reserve food in purchases and trades,
   retain Force March cards unless a planned move can use them, consider
   shortages and surpluses in trades and mercenary bids, split resting
   stacks and raid scarce resources. Bots refresh their visible state after

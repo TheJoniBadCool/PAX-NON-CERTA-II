@@ -87,4 +87,7 @@ const styles = fs.readFileSync('styles.css', 'utf8');
 assert.match(styles, /\.modal-overlay\.mercenary-shop-overlay\s*\{[^}]*position:\s*fixed;/);
 assert.match(styles, /\.resource-purchase-options\s*\{[^}]*position:\s*fixed;/);
 assert.match(styles, /body:has\([^}]*resource-purchases\[open\][^}]*padding-bottom:\s*min\(24rem, 60vh\)/);
+const purchaseOptionsZIndex = Number(styles.match(/\.resource-purchase-options\s*\{[^}]*z-index:\s*(\d+)/)[1]);
+const requirementsZIndex = Number(styles.match(/\.purchase-requirements\s*\{[^}]*z-index:\s*(\d+)/)[1]);
+assert(requirementsZIndex > purchaseOptionsZIndex, 'Purchase requirements appear above shop and Lucky Card menus');
 console.log('Purchase popup positioning checks passed.');

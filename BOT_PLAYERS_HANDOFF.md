@@ -114,6 +114,21 @@ The current implementation is a partial prototype, not full coverage:
   can respond to earlier uses in the same round. Sabotage prefers low-food
   hostile provinces and avoids immediate rebellion at active raid and castle
   capture targets. Other card selection remains heuristic.
+- The latest follow-up adds a Powerful-aware minimum estimated win probability
+  for voluntary movement attacks and siege assaults. The normal threshold is
+  55%; each Powerful point adds 0.6 percentage points, capped at an additional
+  8 points. The same policy applies to route checks and the final check after
+  selecting units for a split. It uses only the bot's own objectives, including
+  a currently completed Powerful objective because its lead can be lost.
+  A regression test verifies that a marginal mission attack remains acceptable
+  without Powerful but is not taken directly with a high-value Powerful
+  objective. The follow-up also increases visible-threat caution for ordinary
+  stacks under Powerful: the threat penalty coefficient rises from 0.35 by
+  0.025 per objective point, capped at 0.65; Royals and otherwise protected
+  stacks retain their existing 0.65 coefficient. A test verifies the increased
+  caution. These are conservative heuristics, not proof of improved win rates
+  or comprehensive army preservation. README and feature documentation describe
+  the policy.
 
 ## Remaining gaps identified in the latest audit
 
@@ -131,8 +146,10 @@ Verify the current code and rules before changing it:
   broader evaluation and integration coverage.
 - **Permanent objectives and penalties:** Expansionist, Monopolist, Richest,
   Builder, Defendor, Pacifist, Homewrecker and Plotter have partial heuristics,
-  not comprehensive strategies. Powerful, Clean Dynasty and loss penalties
-  need more explicit strategic attention. Threatened mobile royals may retreat,
+  not comprehensive strategies. Powerful now influences purchases and voluntary
+  combat risk, but still lacks a comprehensive strategy for gaining and retaining
+  a unit-count lead. Clean Dynasty and loss penalties need more explicit
+  strategic attention. Threatened mobile royals may retreat,
   but royal and capital safety are not comprehensively evaluated.
 - **Movement and combat:** Bots replan one step at a time. They estimate
   visible battle strength through the normal battle calculator, approximate
@@ -272,3 +289,23 @@ comparing against a clean baseline. Run broader existing tests when the
 affected code requires them and report any failures accurately. A later
 `node tests/board-recovery.js` run also failed on a missing recovery badge; the
 test and every source file it loads were unchanged from `HEAD` in that run.
+
+### Latest validation: Powerful-aware combat and threat policy
+
+The following commands passed after the latest follow-up:
+
+```bash
+node tests/bot-players.js
+node tests/bot-observation.js
+node tests/battle-rules.js
+git --no-pager diff --check
+```
+
+`gjs tests/multiplayer-turns.js` failed at line 1810 with
+“Bots prepare once during planning without committing before humans”.
+The same command failed at the same assertion in a clean detached worktree at
+`1539c08a8b5b22cb1059ab92833ec2f5bb405565`, establishing that this failure
+predates the Powerful-aware change. Its root cause remains unresolved; do not
+treat the earlier historical pass above as current integration verification.
+The temporary baseline worktree was removed. No browser or live multiplayer
+verification was performed for this change.
