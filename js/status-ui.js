@@ -115,7 +115,7 @@ function renderObjectives() {
     if (batch) {
         temporaryPanel.classList.remove('hidden');
         document.getElementById('temporary-objectives-summary').innerText =
-            `Refresh after round ${batch.expiresRound} · −2 if none succeed (when available)`;
+            `Refresh after round ${batch.expiresRound} · −${Math.max(2, Math.round(gameState.victoryPoints * 0.1))} if none succeed (when available)`;
         temporaryRows.innerHTML = batch.missions.map((mission, missionIndex) => {
             const label = getMissionLabel(mission);
             return `<li class="objective-item mission-item${mission.status === 'completed' ? ' objective-completed' : ''}">

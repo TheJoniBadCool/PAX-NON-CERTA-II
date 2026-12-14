@@ -1,3 +1,16 @@
+function getPermanentObjectivePoints(random = Math.random) {
+    const allocations = [];
+    for (let first = 15; first <= 25; first++) {
+        for (let second = 15; second <= 25; second++) {
+            const third = 60 - first - second;
+            if (third >= 15 && third <= 25) allocations.push([first, second, third]);
+        }
+    }
+    const allocation = allocations[Math.floor(random() * allocations.length)];
+    return allocation.map(percentage =>
+        Math.max(1, Math.round(gameState.victoryPoints * percentage / 100)));
+}
+
 function initializeObjectives(playerIndex = null) {
     const castlesByPlayer = PLAYERS.map(() => []);
     gameState.board.forEach((row, r) => row.forEach((square, c) => {
@@ -73,10 +86,11 @@ function initializeObjectives(playerIndex = null) {
             ...(!pacifistAssigned ? [pacifistChoice] : [])
         ];
         const objectives = [];
+        const objectivePoints = getPermanentObjectivePoints();
         while (objectives.length < 3) {
             const choice = choose(choices);
             const objective = choice();
-            const points = 6 + Math.floor(Math.random() * 7);
+            const points = objectivePoints[objectives.length];
             objectives.push({ ...objective, points,
                 completed: objective.kind === 'defendor' || objective.kind === 'pacifist' });
             choices.splice(choices.indexOf(choice), 1);
@@ -163,12 +177,16 @@ function getBuilderProgress(playerId) {
 }
 
 function getObjectiveLabel(objective, playerId = null) {
+    const playerName = id => Number.isInteger(id) && id >= 1 && id <= PLAYERS.length
+        ? PLAYERS[id - 1].name : 'an unknown player';
     if ((objective.kind === 'defendor' && objective.castleLost) ||
         (objective.kind === 'pacifist' && objective.attackedPlayer)) {
         return `${objective.label} (failed permanently)`;
     }
     if (objective.kind === 'plotter') {
-        return `Plotter: ${PLAYERS[objective.targetPlayer - 1].name}'s King and Queen are dead or your prisoners`;
+        return objective.targetPlayer
+            ? `Plotter: ${playerName(objective.targetPlayer)}'s King and Queen are dead or your prisoners`
+            : objective.label || 'Plotter: capture the named King and Queen';
     }
     if (objective.kind === 'builder') {
         const progress = getBuilderProgress(playerId || gameState.turnIndex + 1);
@@ -178,15 +196,26 @@ function getObjectiveLabel(objective, playerId = null) {
         const executions = gameState.executionCounts[playerId ? playerId - 1 : gameState.turnIndex] || 0;
         return `Executioner: execute more pieces than any other player (${executions})`;
     }
-    if (objective.kind === 'homewrecker') return `Homewrecker: ${PLAYERS[objective.targetPlayer - 1].name} is a Horde`;
-    if (objective.kind === 'defeat') return `${PLAYERS[objective.targetPlayer - 1].name} is defeated`;
-    if (objective.kind === 'protector') return `Protector: ${PLAYERS[objective.targetPlayer - 1].name} is defeated`;
+    if (objective.kind === 'homewrecker') {
+        return objective.targetPlayer
+            ? `Homewrecker: ${playerName(objective.targetPlayer)} is a Horde`
+            : objective.label || 'Homewrecker: target player unavailable';
+    }
+    if (objective.kind === 'defeat') return `${playerName(objective.targetPlayer)} is defeated`;
+    if (objective.kind === 'protector') return `Protector: ${playerName(objective.targetPlayer)} is defeated`;
     if (objective.kind === 'death' && !objective.self) {
+        if (!Number.isInteger(objective.targetPlayer)) {
+            return objective.label || 'Death: target player unavailable';
+        }
         const subject = objective.unitType === 'queen' ? `queen ${objective.unitName}` : 'king';
-        return `${PLAYERS[objective.targetPlayer - 1].name} ${subject} is dead`;
+        return `${playerName(objective.targetPlayer)} ${subject} is dead`;
     }
     if (objective.kind === 'conquer' || objective.kind === 'lose') {
-        const castle = `${PLAYERS[objective.castlePlayer - 1].name} castle ${objective.castleLetter} (${coordsToNotation(...objective.castleSquare)})`;
+        const validSquare = Array.isArray(objective.castleSquare) &&
+            objective.castleSquare.length === 2 && objective.castleSquare.every(Number.isInteger);
+        const castle = objective.castleId && validSquare
+            ? `${playerName(objective.castlePlayer)} castle ${objective.castleLetter || ''} (${coordsToNotation(...objective.castleSquare)})`
+            : objective.label || 'the named Castle';
         return objective.kind === 'conquer' ? `Control ${castle}` : `You lost ${castle}`;
     }
     return objective.label;
@@ -230,7 +259,8 @@ function updateObjectiveScores() {
                     objective.completed = gameState.eliminated[objective.targetPlayer - 1];
                     break;
                 case 'death':
-                    objective.completed = !livingUnitIds.has(objective.unitId);
+                    objective.completed = typeof objective.unitId === 'string' &&
+                        objective.unitId.length > 0 && !livingUnitIds.has(objective.unitId);
                     break;
                 case 'royal-death-penalty':
                     objective.completed ||= (objective.unitIds || []).some(unitId =>
@@ -258,10 +288,12 @@ function updateObjectiveScores() {
                     break;
                 }
                 case 'conquer':
-                    objective.completed = castleOwners.get(objective.castleId) === index + 1;
+                    objective.completed = Boolean(objective.castleId) &&
+                        castleOwners.get(objective.castleId) === index + 1;
                     break;
                 case 'lose':
-                    objective.completed = castleOwners.get(objective.castleId) !== index + 1;
+                    objective.completed = Boolean(objective.castleId) &&
+                        castleOwners.get(objective.castleId) !== index + 1;
                     break;
                 case 'expansionist':
                     objective.completed = leads(provinces, index);
@@ -289,11 +321,16 @@ function updateObjectiveScores() {
                     objective.completed = gameState.horde[objective.targetPlayer - 1];
                     break;
                 case 'monopolist': {
+                    const resourceTypes = Array.isArray(objective.resourceTypes)
+                        ? objective.resourceTypes
+                        : typeof objective.resourceType === 'string'
+                            ? [objective.resourceType] : [];
                     const sites = gameState.provinceResources.flatMap((_, province) =>
                         getProvinceResources(gameState.provinceResources, province)
-                            .filter(resource => objective.resourceTypes.includes(resource.type))
+                            .filter(resource => resourceTypes.includes(resource.type))
                             .map(resource => ({ type: resource.type, owner: provinceOwners[province] })));
-                    objective.completed = objective.resourceTypes.every(type =>
+                    objective.completed = resourceTypes.length > 0 &&
+                        resourceTypes.every(type =>
                         sites.some(site => site.type === type)) &&
                         sites.every(site => site.owner === index + 1);
                     break;

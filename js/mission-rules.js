@@ -2,36 +2,6 @@ const MISSION_BATCH_ROUNDS = 12;
 const MISSION_BALANCE_MAX_WEIGHT = 5;
 const MISSION_BALANCE_SCORE_GAP = 10;
 const MISSION_THREAT_WEIGHT = 2;
-const MISSION_POINTS_BY_KIND = Object.freeze({
-    'attack-player': 2,
-    'avoid-player': 2,
-    'no-attack-player': 1,
-    'attack-unit': 2,
-    'kill-unit': 3,
-    'capture-unit': 3,
-    'protect-unit': 2,
-    'avoid-capture': 3,
-    'avoid-kill': 2,
-    'stay-still': 2,
-    'hold-nearby': 2,
-    'kill-royal': 3,
-    'hold-prisoner': 3,
-    'release-prisoner': 1,
-    'free-prisoner': 2,
-    'raid-count': 3,
-    'protect-resource': 3,
-    'protect-castle': 2,
-    'capture-castle': 3,
-    'no-siege-castle': 1,
-    'cancel-siege': 2,
-    'hold-unit-group-castle': 2,
-    'fallback': 2,
-    'hold-province': 2,
-    'return-unit': 1,
-    'enter-enemy-province': 2,
-    'keep-enemies-out': 3
-});
-
 function getMissionBalanceWeight(playerScore, targetScore, helpsTarget = false) {
     const gap = (targetScore - playerScore) * (helpsTarget ? -1 : 1);
     return 1 + (MISSION_BALANCE_MAX_WEIGHT - 1) *
@@ -342,9 +312,10 @@ function issueMissionBatches(startRound, random = Math.random, playerIndex = nul
         const batch = gameState.missionBatches[index];
         if (batch && batch.startRound === startRound) return;
         const count = batch ? batch.nextMissionCount : 3;
+        const missionPoints = Math.max(1, Math.round(gameState.victoryPoints * 0.05));
         const newMissions = choices.length ? Array.from({ length: count }, () => {
             const mission = chooseWeightedMissionEntry(choices, random).create();
-            return { ...mission, points: MISSION_POINTS_BY_KIND[mission.kind], status: 'active' };
+            return { ...mission, points: missionPoints, status: 'active' };
         }) : [];
         gameState.missionBatches[index] = {
             ...batch,
@@ -519,6 +490,8 @@ function updateMissionProgress(completedRound) {
             success ||= !findLiving(mission.targetUnit.id);
         } else if (mission.kind === 'kill-unit') {
             success ||= isDead(mission.targetUnit.id);
+        } else if (mission.kind === 'capture-unit') {
+            if (!mission.triggered && isDead(mission.targetUnit.id)) mission.status = 'failed';
         } else if (mission.kind === 'avoid-capture') {
             const unit = findLiving(mission.targetUnit.id)?.unit;
             if (isDead(mission.targetUnit.id) || unit && isPrisoner(unit) &&
@@ -539,6 +512,7 @@ function updateMissionProgress(completedRound) {
             const captive = findLiving(mission.targetUnit.id)?.unit;
             const held = captive && isPrisoner(captive) && captive.prisonerOf === player &&
                 captive.originalPlayer === mission.targetPlayer;
+            if (isDead(mission.targetUnit.id)) mission.status = 'failed';
             if (held && Number.isInteger(captive.prisonerSinceRound) &&
                 completedRound > captive.prisonerSinceRound) mission.streak++;
             else mission.streak = 0;
@@ -673,7 +647,7 @@ function finishMissionRound(completedRound) {
         const hadMissions = batch.hadMissionsThisCycle ?? (batch.missions.length > 0 || completed > 0);
         const allCompleted = hadMissions && batch.missions.length === 0;
         if (!completed && hadMissions) {
-            gameState.missionPoints[index] -= 2;
+            gameState.missionPoints[index] -= Math.max(2, Math.round(gameState.victoryPoints * 0.1));
         }
         if (batch.missions.length) batch.missions.pop();
         batch.nextMissionCount = allCompleted ? 3 : Math.min(3, completed + 1);

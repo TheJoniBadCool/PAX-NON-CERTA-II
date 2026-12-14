@@ -42,10 +42,20 @@ function getBotObservation(player) {
             return { id: piece.id, player: piece.player, type: piece.type, inspectable: false, contents: anonymous };
         });
     }));
+    const hillHeld = board.map((row, r) => row.map((_, c) =>
+        getSquarePieces(gameState.hillHeld?.[r]?.[c]).flatMap(held => {
+            if (held.player !== player) return [];
+            const piece = board[r][c].find(entry => entry.player === player && entry.inspectable);
+            if (!piece) return [];
+            const unitIds = (held.ids || []).filter(id =>
+                piece.contents.some(unit => unit.id === id));
+            return unitIds.length ? [{ player: held.player, unitIds }] : [];
+        })));
 
     return {
         player,
         round: gameState.round,
+        victoryPoints: gameState.victoryPoints,
         resourceProductionInterval: getResourceProductionInterval(gameState.resourceProductionInterval),
         boardSize: gameState.boardSize,
         mapSeed: gameState.mapSeed,
@@ -53,6 +63,7 @@ function getBotObservation(player) {
         provinceSizeVariety: gameState.provinceSizeVariety,
         provinceCells: [...getTerritoryMap().provinceCells],
         board,
+        hillHeld,
         visibility: copy(visibility),
         biomes: copy(gameState.biomes),
         provinceOwners: getProvinceOwners(gameState.board),
@@ -73,6 +84,7 @@ function getBotObservation(player) {
         objectives: copy(gameState.objectives[index]),
         builderProgress: copy(gameState.builderProgress?.[index] || { castles: [], resources: [] }),
         missions: copy(gameState.missionBatches[index]),
+        goalAssignments: copy(gameState.botGoalAssignments?.[index] || []),
         luckyCards: copy(gameState.luckyCards[index]),
         objectiveIntel: copy(gameState.objectiveIntel[index]),
         plans: copy(gameState.plans[index]),

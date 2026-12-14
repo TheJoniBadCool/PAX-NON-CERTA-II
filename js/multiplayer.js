@@ -1070,7 +1070,8 @@ const Multiplayer = (() => {
                     const targets = getMercenaryTargets(index + 1);
                     if (targets.length) {
                         const target = BotPlayers.mercenaryTarget(getBotObservation(index + 1),
-                            targets.map(entry => entry.piece.id));
+                            targets.map(entry => entry.piece.id),
+                            MERCENARY_COMPANIES.find(entry => entry.id === contract.companyId));
                         if (!target) throw new Error('Bot has no visible eligible mercenary placement.');
                         const error = placeMercenary(index + 1, contract.companyId, target);
                         if (error) throw new Error(`Bot mercenary placement: ${error}`);
@@ -1130,6 +1131,28 @@ const Multiplayer = (() => {
                     logAction(message);
                     toast(message);
                 }
+                if (!gameState.botGoalAssignments) {
+                    gameState.botGoalAssignments = Array.from({ length: PLAYERS.length }, () => []);
+                }
+                const movedOrders = plan.filter(order => !order.prisonerAction &&
+                    (order.from[0] !== order.to[0] || order.from[1] !== order.to[1]));
+                const movedUnitIds = new Set(movedOrders.flatMap(order =>
+                    (order.contents || []).map(unit => unit.id)));
+                const retainedAssignments = gameState.botGoalAssignments[index]
+                    .filter(assignment => !movedUnitIds.has(assignment.unitId));
+                const acceptedAssignments = (proposed.goalAssignments || []).filter(assignment =>
+                    movedOrders.some(order =>
+                        (order.pieceId === assignment.pieceId ||
+                            order.sourcePieceId === assignment.pieceId) &&
+                        order.from[0] === assignment.orderFrom[0] &&
+                        order.from[1] === assignment.orderFrom[1] &&
+                        order.to[0] === assignment.orderTo[0] &&
+                        order.to[1] === assignment.orderTo[1] &&
+                        (order.contents || []).some(unit => unit.id === assignment.unitId)))
+                    .map(({ unitId, assignmentKey, continuityKey, square, lastSquare, completedSteps }) => ({
+                        unitId, assignmentKey, continuityKey, square, lastSquare, completedSteps
+                    }));
+                gameState.botGoalAssignments[index] = [...retainedAssignments, ...acceptedAssignments];
                 spendForceMarchPlan(index + 1, plan);
                 gameState.plans[index] = plan;
                 finalizeMovementPaths(index + 1);
@@ -1160,6 +1183,7 @@ const Multiplayer = (() => {
             }
         }
         const updated = getBotObservation(player);
+        const reserve = BotPlayers.planResourceReserve(updated);
         const own = updated.board.flat(2).filter(piece => piece.player === player);
         const castles = own.flatMap(piece => piece.contents.filter(unit => unit.type === 'r'));
         const builder = view.objectives.some(objective => objective.kind === 'builder');
@@ -1195,10 +1219,12 @@ const Multiplayer = (() => {
         if (view.luckyCards.length < 3) {
             Object.keys(LUCKY_CARD_CATEGORIES).forEach(category => purchases.push(['lucky', category]));
         }
-        purchases.sort((a, b) => BotPlayers.purchasePriority(updated, b[0], b[1]) -
-            BotPlayers.purchasePriority(updated, a[0], a[1]));
+        purchases.sort((a, b) =>
+            BotPlayers.purchasePriority(updated, b[0], b[1], getResourcePurchaseCost(b[0], b[1])) -
+            BotPlayers.purchasePriority(updated, a[0], a[1], getResourcePurchaseCost(a[0], a[1])));
         for (const [action, target] of purchases) {
-            if (BotPlayers.purchaseAllowed(updated, getResourcePurchaseCost(action, target), action) &&
+            if (BotPlayers.purchaseAllowed(updated, getResourcePurchaseCost(action, target),
+                action, reserve, target) &&
                 canPurchaseResourceAction(player, action, target)) {
                 if (!purchaseResourceAction(player, action, target)) throw new Error('Bot purchase failed.');
                 break;
@@ -1222,7 +1248,8 @@ const Multiplayer = (() => {
             'kill-royal', 'hold-prisoner', 'capture-castle', 'raid', 'raid-three', 'raid-count'];
         const hostileTargets = [
             ...(view.missions?.missions || []).filter(mission =>
-                mission.status === 'active' && hostileKinds.includes(mission.kind))
+                mission.status === 'active' && hostileKinds.includes(mission.kind) &&
+                !BotPlayers.missionEventSatisfied(mission))
                 .map(mission => mission.targetPlayer),
             ...view.objectives.filter(objective =>
                 ['homewrecker', 'plotter'].includes(objective.kind) && !objective.completed)
@@ -1309,19 +1336,14 @@ const Multiplayer = (() => {
             const preferred = opponents[0]?.id;
             const hostileTarget = opponents.find(other =>
                 BotPlayers.mayUseHostileAction(view, other.id))?.id;
-            const mayUseGlobalHostileAction = opponents.every(other =>
-                BotPlayers.mayUseHostileAction(view, other.id));
             let target;
             let use = true;
             if (card.type === 'harvest') {
                 use = view.provinceFood.some((food, province) =>
                     view.provinceFoodOwners[province] === player && food <= 3);
             } else if (card.type === 'bishop-invisibility') {
-                const targets = getBishopStackTargets(player);
-                const choice = targets.find(({ unit }) =>
-                    (unit.invisibleUntilRound || 0) < view.round) || targets[0];
-                use = Boolean(choice);
-                if (choice) target = choice.unit.id;
+                target = BotPlayers.bishopVeilTarget(view);
+                use = Boolean(target);
             } else if (card.type === 'watchtower') {
                 const choice = view.board.flatMap((row, r) => row.map((square, c) => ({
                     r, c, unseen: !view.visibility[r][c],
@@ -1352,21 +1374,15 @@ const Multiplayer = (() => {
                 target = BotPlayers.forceMarchTarget(view,
                     getForceMarchTargets(player).map(entry => entry.piece.id));
                 use = Boolean(target);
-            } else if (['burglar', 'immobilize'].includes(card.type)) {
-                target = hostileTarget;
-                use = Boolean(target);
-            } else if (['expose-ambition', 'steal-mission-plans'].includes(card.type)) {
-                target = preferred;
+            } else if (card.type === 'burglar') {
+                target = BotPlayers.burglarTarget(view);
+                use = Boolean(target && getResourceHolderForPlayer(player));
+            } else if (card.type === 'immobilize') {
+                target = BotPlayers.stopSignTarget(view, opponents.map(other => other.id));
                 use = Boolean(target);
             } else if (card.type === 'steal') {
-                const stock = view.resources[player - 1];
-                target = RESOURCE_TYPES.reduce((best, resource) =>
-                    (stock[resource.key] || 0) < (stock[best] || 0) ? resource.key : best,
-                RESOURCE_TYPES[0].key);
-                use = Boolean(hostileTarget && mayUseGlobalHostileAction &&
-                    getResourceHolderForPlayer(player)) &&
-                    !view.diplomacy.some(pair => pair.status === 'allied' &&
-                        pair.players.includes(player - 1));
+                target = BotPlayers.stealResourceTarget(view);
+                use = Boolean(target && getResourceHolderForPlayer(player));
             } else if (card.type === 'sabotage') {
                 target = BotPlayers.sabotageTarget(view);
                 use = target !== null;

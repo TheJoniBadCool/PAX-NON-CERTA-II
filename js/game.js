@@ -742,6 +742,7 @@
             reconcileProvinceFood();
             gameState.plans = Array.from({ length: PLAYERS.length }, () => []);
             gameState.movementPaths = Array.from({ length: PLAYERS.length }, () => []);
+            gameState.botGoalAssignments = Array.from({ length: PLAYERS.length }, () => []);
             gameState.tracingPathId = null;
             gameState.pendingPathAction = null;
             gameState.playerHighlight = null;
