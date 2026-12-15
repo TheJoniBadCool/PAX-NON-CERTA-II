@@ -599,7 +599,8 @@ function resolveResourceProduction(completedRound, random = Math.random) {
                         recipients[Math.floor(random() * recipients.length)];
                     const holder = getResourceHolderForPlayer(recipient);
                     if (!holder) {
-                        throw new Error(`P${recipient} has no capital Tower, King, or Queen to receive raid resources.`);
+                        logAction(`P${recipient}'s raid production was lost: no capital Tower, King, or Queen to store resources.`);
+                        continue;
                     }
                     getUnitResourceStore(holder, true)[resource.type] += resource.productionUpgraded ? 2 : 1;
                 } else {

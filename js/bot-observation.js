@@ -75,6 +75,7 @@ function getBotObservation(player) {
             }))),
         provinceFood: copy(gameState.provinceFood),
         provinceFoodOwners: copy(gameState.provinceFoodOwners),
+        provinceRecruitmentUsed: copy(gameState.provinceRecruitmentUsed || Array(16).fill(false)),
         diplomacy: copy(gameState.diplomacy),
         eliminated: [...gameState.eliminated],
         activePlayers: [...gameState.activePlayers],

@@ -2026,6 +2026,11 @@
                     move.invalid = true;
                     continue;
                 }
+                if (move.transfer && (!target || target.id !== move.mergeWithPieceId ||
+                    target.player !== move.player)) {
+                    move.invalid = true;
+                    continue;
+                }
                 if (!detachHeldGroup(move, source)) {
                     move.invalid = true;
                     logAction(`Player ${move.player}'s group move cancelled: selected units are unavailable.`);
@@ -2088,6 +2093,32 @@
 
             registerSiegeStarts(allIntendedMoves);
             joinAlliedSiegeAssaults(allIntendedMoves);
+            for (const move of allIntendedMoves.filter(entry =>
+                !entry.invalid && entry.isUnmerge && entry.transfer)) {
+                const targetMove = allIntendedMoves.find(entry =>
+                    !entry.invalid && !entry.isUnmerge && !entry.siegeStart &&
+                    !entry.siegeAssault && !entry.sallyOut && !entry.siegeCancel &&
+                    entry.pieceId === move.mergeWithPieceId &&
+                    entry.player === move.player &&
+                    entry.from[0] === move.to[0] && entry.from[1] === move.to[1] &&
+                    (entry.to[0] !== entry.from[0] || entry.to[1] !== entry.from[1]));
+                if (!targetMove) continue;
+
+                const target = getPieceByIdAt(...targetMove.from, targetMove.pieceId);
+                if (!target || target.player !== move.player) {
+                    move.invalid = true;
+                    continue;
+                }
+                for (const unit of move.contents) {
+                    if (!target.contents.some(existing => existing.id === unit.id)) {
+                        target.contents.push(unit);
+                    }
+                }
+                target.type = getMergedPieceType(target.contents);
+                targetMove.contents = getPieceContents(target);
+                targetMove.pieceType = target.type;
+                move.invalid = true;
+            }
             allIntendedMoves.filter(move => !move.invalid && !move.siegeStart &&
                 !move.sallyOut && !move.siegeCancel && isRiverDisembarkation(move.from, move.to))
                 .forEach(move => startRiverTransition(move.contents, 'disembarking', move.pieceId));

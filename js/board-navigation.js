@@ -1,7 +1,10 @@
 (() => {
     const map = document.getElementById('board-map');
     const board = document.getElementById('board');
+    const background = document.getElementById('board-navigation-background');
     const viewport = map.parentElement;
+    const navigationTargets = [board, background];
+    const minVisibleFraction = 0.1;
     let scale = 1;
     let x = 0;
     let y = 0;
@@ -13,8 +16,8 @@
     let pinch = null;
 
     function render() {
-        x = Math.max(1 - scale, Math.min(0, x));
-        y = Math.max(1 - scale, Math.min(0, y));
+        x = Math.max(minVisibleFraction - scale, Math.min(1 - minVisibleFraction, x));
+        y = Math.max(minVisibleFraction - scale, Math.min(1 - minVisibleFraction, y));
         map.style.transform = `translate(${x * 100}%, ${y * 100}%) scale(${scale})`;
         board.dispatchEvent(new Event('board-navigation'));
     }
@@ -45,12 +48,14 @@
         x = 0;
         y = 0;
         drag = null;
+        map.classList.remove('panning');
+        background.classList.remove('panning');
         touches.clear();
         pinch = null;
         render();
     });
 
-    board.addEventListener('wheel', event => {
+    function onWheel(event) {
         event.preventDefault();
         if (safariGestureScale !== null) return;
         const mouseWheel = event.deltaMode !== 0 ||
@@ -63,23 +68,29 @@
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? map.offsetHeight : 1;
             panBy(-event.deltaX * unit, -event.deltaY * unit);
         }
-    }, { passive: false });
+    }
+    navigationTargets.forEach(target => target.addEventListener('wheel', onWheel, { passive: false }));
 
     // Safari exposes trackpad pinches as gesture events instead of Ctrl+wheel.
-    board.addEventListener('gesturestart', event => {
+    function onGestureStart(event) {
         event.preventDefault();
         safariGestureScale = 1;
-    }, { passive: false });
-    board.addEventListener('gesturechange', event => {
+    }
+    function onGestureChange(event) {
         event.preventDefault();
         if (safariGestureScale === null || event.scale <= 0) return;
         zoomAt(event.clientX, event.clientY, event.scale / safariGestureScale);
         safariGestureScale = event.scale;
-    }, { passive: false });
-    board.addEventListener('gestureend', event => {
+    }
+    function onGestureEnd(event) {
         event.preventDefault();
         safariGestureScale = null;
-    }, { passive: false });
+    }
+    navigationTargets.forEach(target => {
+        target.addEventListener('gesturestart', onGestureStart, { passive: false });
+        target.addEventListener('gesturechange', onGestureChange, { passive: false });
+        target.addEventListener('gestureend', onGestureEnd, { passive: false });
+    });
 
     function touchGeometry() {
         const [a, b] = Array.from(touches.values());
@@ -90,13 +101,13 @@
         };
     }
 
-    board.addEventListener('pointerdown', event => {
+    function onPointerDown(event) {
         suppressClick = false;
         if (event.pointerType === 'touch') {
             touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (event.currentTarget === background) background.setPointerCapture(event.pointerId);
             if (touches.size === 2) {
                 pinch = touchGeometry();
-                for (const id of touches.keys()) board.setPointerCapture(id);
             } else if (touches.size > 2) {
                 pinch = null;
             }
@@ -105,15 +116,17 @@
         const secondClick = event.detail === 2 || (lastClick &&
             event.timeStamp - lastClick.time < 400 &&
             Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < 10);
-        if (event.pointerType !== 'mouse' || scale === 1 ||
+        if (event.pointerType !== 'mouse' ||
             !(event.button === 1 || (event.button === 0 && secondClick))) return;
         event.preventDefault();
         drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-        board.setPointerCapture(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
         map.classList.add('panning');
-    });
+        background.classList.add('panning');
+    }
+    navigationTargets.forEach(target => target.addEventListener('pointerdown', onPointerDown));
 
-    board.addEventListener('pointermove', event => {
+    function onPointerMove(event) {
         if (touches.has(event.pointerId)) {
             touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
             if (pinch && touches.size === 2) {
@@ -133,7 +146,7 @@
         }
         drag.x = event.clientX;
         drag.y = event.clientY;
-    });
+    }
 
     function endPointer(event) {
         if (touches.has(event.pointerId)) {
@@ -144,21 +157,29 @@
             suppressClick = drag.moved;
             drag = null;
             map.classList.remove('panning');
+            background.classList.remove('panning');
         }
     }
-    board.addEventListener('pointerup', endPointer);
-    board.addEventListener('pointercancel', endPointer);
-    board.addEventListener('lostpointercapture', endPointer);
+    navigationTargets.forEach(target => {
+        target.addEventListener('pointermove', onPointerMove);
+        target.addEventListener('pointerup', endPointer);
+        target.addEventListener('pointercancel', endPointer);
+        target.addEventListener('lostpointercapture', endPointer);
+    });
     viewport.addEventListener('click', event => {
         if (!suppressClick) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         suppressClick = false;
     }, true);
-    board.addEventListener('click', event => {
+    function onClick(event) {
         if (event.detail > 0) lastClick = { time: event.timeStamp, x: event.clientX, y: event.clientY };
-    });
-    board.addEventListener('auxclick', event => {
+    }
+    function onAuxClick(event) {
         if (event.button === 1) event.preventDefault();
+    }
+    navigationTargets.forEach(target => {
+        target.addEventListener('click', onClick);
+        target.addEventListener('auxclick', onAuxClick);
     });
 })();

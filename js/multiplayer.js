@@ -1098,8 +1098,13 @@ const Multiplayer = (() => {
                     m.botPrepared[index]?.gameId === m.gameId &&
                     m.botPrepared[index].round === gameState.round) continue;
                 botUseCards(index + 1);
+                botRefillProvinces(index + 1);
+                botInitiateTrade(index + 1);
                 botEconomy(index + 1);
                 m.botPrepared[index] = { gameId: m.gameId, round: gameState.round };
+            }
+            for (const index of bots) {
+                if (!gameState.committed[index]) botRefillProvinces(index + 1);
             }
             const humansReady = m.slots.every((slot, index) =>
                 !slot || slot.bot || gameState.eliminated[index] || gameState.committed[index]);
@@ -1107,12 +1112,14 @@ const Multiplayer = (() => {
             for (const index of bots) {
                 if (gameState.committed[index]) continue;
                 if (!expired) {
+                    botInitiateDiplomacy(index + 1);
+                    if (getPendingResourceTrades().some(trade =>
+                        trade.from === index && trade.to !== -1)) continue;
                     if (botStartMercenary(index + 1)) {
+                        runBotAuction(bots);
                         refreshMercenaryAuction();
                         return true;
                     }
-                    botInitiateDiplomacy(index + 1);
-                    botInitiateTrade(index + 1);
                 }
                 const view = getBotObservation(index + 1);
                 const proposed = BotPlayers.plan(view);
@@ -1168,7 +1175,7 @@ const Multiplayer = (() => {
         }
     }
 
-    function botEconomy(player) {
+    function botRefillProvinces(player) {
         const view = getBotObservation(player);
         const hungry = view.provinceFood.flatMap((food, province) =>
             view.provinceFoodOwners[province] === player && food <= 2 ? [province] : [])
@@ -1182,6 +1189,13 @@ const Multiplayer = (() => {
                 food++;
             }
         }
+    }
+
+    function botEconomy(player) {
+        botRefillProvinces(player);
+        if (getPendingResourceTrades().some(trade =>
+            trade.from === player - 1 && trade.to !== -1)) return;
+        const view = getBotObservation(player);
         const updated = getBotObservation(player);
         const reserve = BotPlayers.planResourceReserve(updated);
         const own = updated.board.flat(2).filter(piece => piece.player === player);
@@ -1251,9 +1265,8 @@ const Multiplayer = (() => {
                 mission.status === 'active' && hostileKinds.includes(mission.kind) &&
                 !BotPlayers.missionEventSatisfied(mission))
                 .map(mission => mission.targetPlayer),
-            ...view.objectives.filter(objective =>
-                ['homewrecker', 'plotter'].includes(objective.kind) && !objective.completed)
-                .map(objective => objective.targetPlayer),
+            ...PLAYERS.filter(other => other.id !== player &&
+                BotPlayers.requiresHostility(view, other.id)).map(other => other.id),
             ...PLAYERS.filter(other => other.id !== player &&
                 BotPlayers.keepEnemiesOutThreat(view, other.id)).map(other => other.id)
         ];
@@ -1301,26 +1314,33 @@ const Multiplayer = (() => {
         const terms = BotPlayers.tradeProposal(view);
         if (!terms) return;
         const requested = Object.keys(terms.receive)[0];
-        const target = PLAYERS.find(other => other.id !== player &&
+        const targets = PLAYERS.filter(other => other.id !== player &&
             view.activePlayers[other.id - 1] && !view.eliminated[other.id - 1] &&
             (view.resources[other.id - 1] === null ||
                 (view.resources[other.id - 1]?.[requested] || 0) >= terms.receive[requested]) &&
             !getPendingResourceTrades().some(trade =>
                 [trade.from, trade.to].includes(player - 1) &&
                 [trade.from, trade.to].includes(other.id - 1)));
-        if (!target) return;
-        const error = applyResourceTradeAction(player - 1, target.id - 1, 'propose', terms);
-        if (error) {
-            console.warn(`Bot exchange proposal not made: ${error}`);
+        for (const target of targets) {
+            const error = applyResourceTradeAction(player - 1, target.id - 1, 'propose', terms);
+            if (error) {
+                if (error === 'Exchange rejected: both players must still hold all resources they would give.' ||
+                    error === 'Exchange rejected: a recipient needs a capital Castle, King, or Queen to store resources.') {
+                    console.warn(`Bot exchange proposal to Player ${target.id} not made: ${error}`);
+                    continue;
+                }
+                console.warn(`Bot exchange proposal not made: ${error}`);
+                return;
+            }
+            if (m.slots[target.id - 1]?.bot) {
+                const trade = getPendingResourceTrades(target.id - 1)
+                    .find(entry => entry.from === player - 1);
+                const otherView = getBotObservation(target.id);
+                const response = applyResourceTradeAction(target.id - 1, player - 1,
+                    BotPlayers.acceptsTrade(otherView, trade) ? 'accept' : 'decline', null, trade.id);
+                if (response) throw new Error(`Bot exchange response: ${response}`);
+            }
             return;
-        }
-        if (m.slots[target.id - 1]?.bot) {
-            const trade = getPendingResourceTrades(target.id - 1)
-                .find(entry => entry.from === player - 1);
-            const otherView = getBotObservation(target.id);
-            const response = applyResourceTradeAction(target.id - 1, player - 1,
-                BotPlayers.acceptsTrade(otherView, trade) ? 'accept' : 'decline', null, trade.id);
-            if (response) throw new Error(`Bot exchange response: ${response}`);
         }
     }
 
@@ -1333,9 +1353,6 @@ const Multiplayer = (() => {
                 !view.diplomacy.some(pair => pair.status === 'allied' &&
                     pair.players.includes(player - 1) && pair.players.includes(other.id - 1)));
             opponents.sort((a, b) => view.scores[b.id - 1] - view.scores[a.id - 1]);
-            const preferred = opponents[0]?.id;
-            const hostileTarget = opponents.find(other =>
-                BotPlayers.mayUseHostileAction(view, other.id))?.id;
             let target;
             let use = true;
             if (card.type === 'harvest') {
@@ -1345,14 +1362,8 @@ const Multiplayer = (() => {
                 target = BotPlayers.bishopVeilTarget(view);
                 use = Boolean(target);
             } else if (card.type === 'watchtower') {
-                const choice = view.board.flatMap((row, r) => row.map((square, c) => ({
-                    r, c, unseen: !view.visibility[r][c],
-                    enemyTerritory: opponents.some(other =>
-                        other.id === view.provinceOwners[view.provinceCells[r * view.boardSize + c]])
-                }))).filter(square => square.unseen)
-                    .sort((a, b) => Number(b.enemyTerritory) - Number(a.enemyTerritory))[0];
-                use = Boolean(choice);
-                if (choice) target = `${choice.r}:${choice.c}`;
+                target = BotPlayers.watchtowerTarget(view);
+                use = Boolean(target);
             } else if (['blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
                 const value = target => BotPlayers.purchasePriority(view, target.action, target.unit.id);
                 const choice = getLuckyUpgradeTargets(player)
@@ -1362,13 +1373,12 @@ const Multiplayer = (() => {
                 use = Boolean(choice);
                 if (choice) target = `${choice.action}:${choice.unit.id}`;
             } else if (card.type === 'rally-home') {
-                target = view.retreating.find(entry => entry.reentryRound > view.round)?.id;
+                target = BotPlayers.rallyHomeTarget(view);
                 use = Boolean(target);
             } else if (card.type === 'prisoner-release') {
                 use = getPrisonerReleaseTargets(player).length > 0;
             } else if (card.type === 'harass') {
-                target = view.board.flat(2).find(piece =>
-                    piece.player === hostileTarget && piece.type !== 'r')?.id;
+                target = BotPlayers.harassTarget(view, opponents.map(other => other.id));
                 use = Boolean(target);
             } else if (card.type === 'force-march') {
                 target = BotPlayers.forceMarchTarget(view,
@@ -1387,15 +1397,7 @@ const Multiplayer = (() => {
                 target = BotPlayers.sabotageTarget(view);
                 use = target !== null;
             } else if (card.type === 'rebel-pawn') {
-                const choice = view.board.flatMap((row, r) => row.flatMap((square, c) =>
-                    view.visibility[r][c] && view.biomes[r][c] !== 'forest' &&
-                    view.biomes[r][c] !== 'mountain' && !square.length
-                        ? [[r, c]] : [])).find(([r, c]) => {
-                    const province = view.provinceCells[r * view.boardSize + c];
-                    return opponents.some(other => other.id === view.provinceOwners[province] &&
-                        BotPlayers.mayUseHostileAction(view, other.id));
-                });
-                target = choice && `${choice[0]}:${choice[1]}`;
+                target = BotPlayers.rebelPawnTarget(view, opponents.map(other => other.id));
                 use = Boolean(target);
             } else {
                 use = false;
@@ -2416,7 +2418,8 @@ const Multiplayer = (() => {
     }
 
     function useBotBattleCards(id) {
-        if (!isHost() || !m.started || !gameState.pendingBattle) return;
+        if (!isHost() || !m.started || !gameState.pendingBattle ||
+            gameState.pendingBattle.id !== id) return;
         for (const option of getBattleLuckyCardOptions(gameState.pendingBattle.group)) {
             if (!m.slots[option.player - 1]?.bot) continue;
             if (!getBattleLuckyCardOptions(gameState.pendingBattle.group).some(current =>

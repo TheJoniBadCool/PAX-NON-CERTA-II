@@ -658,7 +658,7 @@ const Tutorial = (() => {
         {
             goal: 'Use interface tools to inspect the map and understand what happened.',
             steps: [
-                'Zoom helps select small territories and inspect crowded armies. Mouse wheel or touch pinch changes only your local view; pan a zoomed board to look elsewhere without issuing orders.',
+                'Zoom helps select small territories and inspect crowded armies. Mouse wheel or touch pinch changes only your local view; pan the board to look elsewhere without issuing orders.',
                 'The combat log records movement, battles and other events. Showing or hiding it does not erase history or change the game.',
                 'Names identify commanders throughout the match. During multiplayer each human may edit only their own name; it is shared with the room.',
                 'Cancel closes the editor without saving a name change. Editing a name is separate from planning movement or changing player color.',
