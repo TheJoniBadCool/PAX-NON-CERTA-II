@@ -16,7 +16,8 @@ const context = vm.createContext({
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, createUnit, reconcileProvinceFood, resolveProvinceFood,
        refillProvinceFood, canRefillProvinceFood, refreshResourceTotals,
-       beginCaptureChoices, processRetreatsAtRoundStart, rebel: REBEL_PLAYER_ID })`, context);
+       beginCaptureChoices, processRetreatsAtRoundStart, resolveResourceProduction,
+       rebel: REBEL_PLAYER_ID })`, context);
 const { state } = api;
 state.boardSize = 12;
 state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
@@ -129,4 +130,44 @@ api.beginCaptureChoices(1, [capturedRebel], [4, 4]);
 assert.equal(state.pendingCapture, null);
 assert.deepEqual(state.board[4][4].contents.map(unit => unit.id), ['own'],
     'Captured rebels do not join the winning army');
+
+state.reset();
+state.boardSize = 12;
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+state.activePlayers.fill(false);
+state.activePlayers[0] = state.activePlayers[6] = true;
+state.eliminated = state.activePlayers.map(active => !active);
+const lastTower = api.createUnit(7, 'r', 'last-tower');
+state.board[0][0] = { id: 'last-castle', player: 7, type: 'r', contents: [lastTower] };
+state.capitalTowerIds[6] = lastTower.id;
+state.board[0][1] = {
+    id: 'surviving-raider', player: 7, type: 'p', contents: [api.createUnit(7, 'p', 'raider')]
+};
+state.board[1][0] = {
+    id: 'besieger', player: 1, type: 'p', contents: [api.createUnit(1, 'p', 'besieger-pawn')]
+};
+state.sieges.push({
+    id: 'last-province-siege', towerSquare: [0, 0], towerTimer: 1, startedRound: 23,
+    attackers: [{ pieceId: 'besieger', player: 1, sourceSquare: [1, 0], timer: 1 }]
+});
+const otherTower = api.createUnit(1, 'r', 'other-tower');
+state.board[3][3] = { id: 'other-castle', player: 1, type: 'r', contents: [otherTower] };
+state.capitalTowerIds[0] = otherTower.id;
+state.provinceResources[0] = { type: 'gold', productionChance: 100, row: 0, column: 1 };
+state.provinceResources[5] = { type: 'food', productionChance: 100, row: 3, column: 4 };
+api.reconcileProvinceFood();
+state.provinceFood[0] = 1;
+state.round = 25;
+api.resolveProvinceFood(24);
+assert.equal(state.board[0][0].player, api.rebel, 'The besieged last province rebels before an assault');
+assert.equal(state.horde[6], true);
+assert.equal(state.eliminated[6], false, 'Losing all provinces does not itself eliminate surviving troops');
+assert.equal(state.sieges.length, 1, 'The besieger can continue against the rebel castle');
+assert.equal(api.resolveResourceProduction(25, () => 0), true,
+    'P7 raiding after its last province starves must not stall the next round');
+assert.equal(state.lastResourceProductionRound, 25);
+assert.equal(state.resources[6].gold, 0);
+assert.equal(state.resources[0].food, 1, 'Other players still receive their production');
+assert.match(logs.at(-1), /P7's raid production was lost/);
 console.log('Province food and rebellion checks passed.');

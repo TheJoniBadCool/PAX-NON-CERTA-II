@@ -820,6 +820,62 @@ for (const size of [12, 16]) {
             `A bot completes ${kind} on a ${size}x${size} board with simulated movement`);
     }
 }
+const auditedKinds = [...new Set([...fs.readFileSync('js/mission-rules.js', 'utf8')
+    .matchAll(/case '([^']+)':/g)].map(match => match[1]))];
+assert.equal(auditedKinds.length, 31, 'The information audit covers every labeled mission schema');
+for (const kind of auditedKinds) {
+    context.auditedKind = kind;
+    vm.runInContext(`{
+        setupBotMission(12);
+        const ownTarget = ['protect-unit', 'avoid-capture', 'avoid-kill', 'hold-province',
+            'return-unit', 'enter-enemy-province', 'hold-nearby', 'stay-still'].includes(auditedKind);
+        gameState.missionBatches[0].missions = [{
+            kind: auditedKind, status: 'active', points: 4, targetPlayer: 2,
+            targetUnit: { id: ownTarget ? 'horse' : 'hidden-target' },
+            castleId: 'hidden-castle', siegeId: 'hidden-siege', pieceId: 'traveller',
+            province: 5, resourceType: 'wood', square: [10, 10], lastSquare: [1, 1],
+            required: 4, streak: 0, turns: 0, units: [{ id: 'horse' }],
+            targetTypes: ['n'], targetType: 'n', all: false
+        }];
+        gameState.board[10][10] = {
+            id: 'hidden-stack', player: 2, type: 'n',
+            contents: [{ id: 'hidden-target', player: 2, type: 'n', armour: 0 }]
+        };
+        const before = getBotObservation(1);
+        if (before.board[10][10].length) throw new Error('The information-audit target must be hidden');
+        const policy = view => {
+            const plan = BotPlayers.plan(view);
+            return JSON.stringify({
+                plan, assignments: plan.goalAssignments,
+                alliance: BotPlayers.wantsAlliance(view, 2),
+                hostileAction: BotPlayers.mayUseHostileAction(view, 2),
+                capture: BotPlayers.captureFate(view, { id: 'hidden-target', player: 2, type: 'n' })
+            });
+        };
+        const decision = policy(before);
+        gameState.board[10][10].contents = [
+            { id: 'hidden-target', player: 2, type: 'q', armour: 3, experience: 3 },
+            { id: 'another-hidden-unit', player: 2, type: 'b' }
+        ];
+        gameState.retreating[1] = [{ player: 2, contents: [
+            { id: 'hidden-custody', player: 2, type: 'k', originalPlayer: 3, prisonerOf: 2 }
+        ] }];
+        gameState.plans[1] = [{ pieceId: 'hidden-stack', from: [10, 10], to: [10, 9] }];
+        gameState.missionBatches[1] = {
+            startRound: 1, expiresRound: 12, missions: [{ kind: 'attack-player',
+                targetPlayer: 1, status: 'active', points: 100 }]
+        };
+        gameState.resources[1] = { food: 100, wood: 100, gold: 100 };
+        const after = getBotObservation(1);
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+            throw new Error(auditedKind + ': hidden mutations changed the observation');
+        }
+        if (decision !== policy(after)) {
+            throw new Error(auditedKind + ': hidden state influenced the mission decision');
+        }
+    }`, context);
+}
+
 vm.runInContext(`{
     setupBotMission(12);
     gameState.biomes = Array.from({ length: 12 }, () => Array(12).fill('mountain'));

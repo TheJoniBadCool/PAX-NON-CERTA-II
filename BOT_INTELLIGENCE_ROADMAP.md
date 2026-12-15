@@ -216,7 +216,7 @@ There is no migration for removed names such as `avoid-attack-unit`,
 `protect-king`, `defeat-player`, `protect-player`, or `take-castle`; these are
 not supported aliases, and unknown kinds are rejected by mission labeling.
 
-- [ ] Hostile targets:
+- [x] Hostile targets:
   - [x] `attack-player`: pursue only the named opponent and stop when stale,
     complete, allied, or not legally attackable.
     Strategy coverage checks named-target selection, triggered completion,
@@ -262,7 +262,7 @@ not supported aliases, and unknown kinds are rejected by mission labeling.
   attack-player, attack-unit, capture-unit, and legacy raid events while they
   await mission processing. Continuing hold missions remain active. Scoring,
   alliance decisions, and the host's war decision have focused regressions.
-- [ ] Restraint and protection:
+- [x] Restraint and protection:
   - [x] `avoid-player` and `no-attack-player`: prevent prohibited attacks
     across ordinary attacks, retaliation, cards, and special actions. Planner
     tests cover prohibited and unrelated targets; host card-path tests verify
@@ -284,7 +284,7 @@ not supported aliases, and unknown kinds are rejected by mission labeling.
     completed restrictions. Route, strength, and information checks keep
     boundary guards conservative; deterministic tests cover entry, invasion,
     no-threat, and completion cases.
-- [ ] Province and positioning goals:
+- [x] Province and positioning goals:
   - [x] `hold-province`: reach and retain the correct province; account for
     interruption, streak reset, carryover, and refresh. Strategy and multi-round
     mission-progress tests cover both 12x12 and 16x16 boards.
@@ -411,12 +411,33 @@ not supported aliases, and unknown kinds are rejected by mission labeling.
     carryover, stale prisoner IDs, and impossible actions. Strategy tests cover
     hold/release/kill/Plotter conflicts and expiry; mission tests verify capture,
     release, death, and alliance transitions.
-- [ ] For every issued mission category, test impossible, stale, hidden-target,
+- [x] For every issued mission category, test impossible, stale, hidden-target,
   completed, expiring, and carryover cases without treating unavailable
-  information as known. Strategy regressions now reject stale or uninspectable
-  `hold-prisoner` targets and captured `kill-royal` targets while preserving
-  pursuit of a visible royal held by a third party; the remaining categories
-  still need a systematic audit.
+  information as known. The schema-specific matrix in `tests/bot-players.js`
+  covers all 31 current and legacy labeled kinds: blocked routes, stale unit,
+  Castle, site, siege or player targets, lifecycle windows, last-mission
+  arrival deadlines, and carryover. Anonymous hostile units cannot become
+  named targets; eligible prisoner missions may scout, and recorded public
+  Castle/site destinations remain public information. Own-unit and untargeted
+  missions have no hidden target to discover. `tests/bot-missions.js` also
+  mutates hidden composition, custody, stocks, missions and plans for every
+  kind while requiring identical real observations and strategic decisions.
+  - [x] Add a lifecycle matrix for all 31 current and legacy labeled mission
+    kinds through actual planning, goal assignments, alliance/hostile-action
+    decisions, and capture choices. Completed, failed, not-yet-started, and
+    expired missions behave like no mission; the first batch round remains
+    eligible, and carryover missions do not inherit the last mission's imminent
+    removal. The shared scorer likewise rejects inactive batches and completed
+    or failed missions. The matrix now uses each kind's actual schema fields
+    and includes per-kind impossible, stale, concealed and expiring scenarios.
+  - [x] Give an expiring last movement mission no value when even optimistic
+    arrival is after refresh, including hostile targets, Castle capture,
+    fallback and defensive goals. Named holds retain their existing
+    first-step streak calculation, so entering a target province immediately
+    can still maintain progress despite a farther chosen destination.
+    Per-kind scorer and planner tests cover suppression and carryover.
+    These remain optimistic estimates, not guarantees about rest, river
+    phases, siege completion, battles or simultaneous changes.
   - [x] For `hold-prisoner` pursuit, discard a previous custody streak and
     require enough time for travel, capture, and eight full custody rounds
     before the last mission expires. Carryover missions remain eligible.
@@ -427,12 +448,99 @@ not supported aliases, and unknown kinds are rejected by mission labeling.
     arbitrary opponent or Bishop scouting goal when a snapshot is missing
     the target unit ID. Strategy tests cover missing target objects and IDs;
     this does not change validation or repair malformed mission snapshots.
-- [ ] For every issued mission category, run at least one multi-round
+  - [x] For an expiring last `return-unit` or `enter-enemy-province` mission,
+    give a route no movement-goal score when its optimistic arrival is after
+    refresh. Arrival on the refresh round and carryover missions remain
+    eligible. Scorer and planner tests cover both kinds and the exact boundary;
+    estimates do not account for rest, river delays, or future conflicts.
+    Other mission-related role restrictions may still affect the unit.
+  - [x] For `return-unit` and `enter-enemy-province`, retain an eligible named
+    unit already in the correctly owned province until round-end scoring.
+    Other stack members can split away; stale ownership and completed missions
+    do not retain the unit, and emergency Royal safety takes precedence.
+    Strategy and host-sanitized two-round resolution tests cover a competing
+    mission and subsequent progress. Simultaneous ownership changes and
+    unseen threats can still prevent scoring.
+- [x] For every issued mission category, run at least one multi-round
   progression test and one conflict test through the relevant decision path.
-  - [x] A named `hold-nearby` mission now has a two-round regression that uses
-    `BotPlayers.plan()`, normal simultaneous movement resolution, and the real
-    mission-progress rules. This single case does not cover host `sanitizePlan`
-    or satisfy the all-categories requirement above.
+  `tests/bot-resolution.js` records coverage only after each scenario's
+  assertions pass and compares both coverage sets against all 31 labeled
+  mission kinds. Proposed moves pass through host sanitization; normal
+  movement, battle, siege, prisoner, production and mission handlers resolve
+  them. Deterministic battle fixtures control outcomes, not gameplay rules.
+  This verifies representative per-kind acceptance cases on 12x12 boards,
+  not every board size or possible composition.
+  - [x] `attack-player` and `attack-unit` pursuit is accepted by the host and
+    triggers only after an actual resolved battle; visible targets are reached
+    through multiple host-sanitized planning and resolution rounds. An active
+    `no-attack-player` mission blocks the same proposal. This covers the events
+    and restraint conflict through host sanitization and normal resolution.
+  - [x] A named `capture-unit` mission completes through a host-accepted attack
+    and the normal capture choice; the same captive is retained for a
+    compatible `kill-unit` mission and executed through a later validated
+    prisoner action. The test verifies both mission scores and completed
+    records. The capture target requires a first-round approach before the
+    second-round attack; controlled battle rolls capture rather than route it.
+  - [x] `kill-royal` completes through a host-sanitized attack, capture choice,
+    custody progress, and validated execution. A compatible `hold-prisoner`
+    mission delays execution until its custody score is earned;
+    deterministic battle rolls cover the capture and the real mission handler
+    records the Royal's death.
+  - [x] `hold-nearby` and `hold-province` have multi-round regressions that use
+    `BotPlayers.plan()`, host `sanitizePlan`, normal simultaneous movement
+    resolution, and the real mission-progress rules. A host-resolved conflict
+    case verifies a higher-value `hold-nearby` mission wins over a lower-value
+    `hold-province` mission before either hold is established.
+  - [x] `return-unit`, `enter-enemy-province`, and selected-unit and all-units
+    `fallback` have host-sanitized multi-round resolution tests on a 12x12
+    board. Each completes after a higher-value competing named-unit hold scores.
+    Other board sizes and fallback retreat-state edge cases are not covered by
+    these host-resolved tests.
+  - [x] `raid-count` completes through host-sanitized movement and normal
+    mission resolution on a 12x12 board after a higher-value named hold wins
+    the initial conflict. The raid counts only once the eligible unit reaches
+    the hostile resource site; no production event is assumed.
+  - [x] Current group, legacy type, and named-unit Castle holds have
+    host-sanitized multi-round conflicts with a higher-value nearby hold.
+    After that hold scores, the eligible unit legally merges through an
+    occupied friendly gate, enters the Castle, and completes its consecutive
+    garrison requirement. The uninvolved escort remains present exactly once.
+    These scenarios cover a 12x12 board, not all garrison compositions.
+  - [x] `stay-still`, `hold-prisoner`, and `release-prisoner` have
+    host-sanitized multi-round conflict scenarios. An attainable stationary
+    streak delays a movement goal until it scores; a higher-value custody
+    mission delays release until eight full rounds after capture have elapsed,
+    then the normal release validator and resolver score the release and
+    return the prisoner to its original owner's retreat queue.
+  - [x] `free-prisoner` waits for a conflicting two-round no-attack streak,
+    then pursues the inspectable bot-origin captive through accepted moves
+    and normal unopposed recovery. Restraint and rescue both score; the freed
+    unit remains alive and bot-owned.
+  - [x] `avoid-player`, `protect-unit`, `avoid-capture`, and `avoid-kill`
+    preserve a threatened Royal over a high-value attack goal and score
+    through three normal protection rounds and expiry.
+  - [x] `protect-castle` chooses a legal defensive sally over a conflicting
+    loss objective and scores after three resolved rounds. `protect-resource`
+    first reinforces its threatened site instead of taking a lesser attack
+    reward, then scores through normal production and expiry.
+  - [x] `capture-castle` starts, funds and resolves a real multi-round siege.
+    A separate `no-siege-castle` conflict blocks that same target through
+    three resolved rounds and scores restraint without capturing the Tower.
+    `cancel-siege` waits while its batch is not yet active, then cancels a
+    ready assault despite a higher-value capture mission and scores.
+  - [x] `keep-enemies-out` patrols a threatened border before a lesser attack
+    reward, rejects an intruder's alliance request through normal diplomacy,
+    and removes the visible intruder through a resolved battle. Both cases
+    earn consecutive progress and complete.
+  - [x] Legacy `raid` and `raid-three` defer to a stronger named hold, then
+    complete through real production and nonconsecutive site-round progress,
+    respectively. Their distinct event/count completion semantics are tested.
+  - [x] Repair the round-resolution fixture so unanswered battle/capture
+    prompts cannot silently end the Node process before its assertions run.
+    The fixture drives normal battle controls and validated bot capture
+    choices, fails explicitly on an unfinished round, and checks attack
+    completion in the real completed-mission list. Its raid scenario now has
+    the required target square and an owned Royal for resource delivery.
 - [x] Consider an active `bounty` objective when deciding whether to retain a
   newly captured enemy Royal; a completed Bounty no longer blocks Executioner.
 - [x] For legacy `bounty`, account for the capture round and eight full
@@ -616,51 +724,143 @@ assuming a fixed target.
 
 ## 4. Movement, coordination, and tactical safety
 
-- [ ] Allocate units/stacks to goals before producing orders:
+- [x] Allocate units/stacks to goals before producing orders:
   - [x] Give otherwise-unassigned goals a destination-based assignment key so
     the existing soft commitment penalty can discourage redundant generic
-    castle and resource movements. Bot checks cover generic castle orders and
-    the commitment scoring factor; full role-based allocation remains open.
-  - [ ] Define role and eligibility rules for mission, objective, defense,
+    castle and resource movements. An observation-only allocation pass now
+    preselects one goal preference per viable stack before orders are produced,
+    using score regret, remaining alternatives, and deterministic ties. The
+    normal order-time safety and legality filters can reject a preference and
+    fall back to another viable goal. A regression verifies a flexible army
+    takes a shared castle target while a constrained named-unit stack pursues
+    its mission instead.
+  - [x] Define role and eligibility rules for mission, objective, defense,
     reinforcement, retreat, and ordinary attack assignments.
-  - [ ] Account for route time, visible strength, urgency, required defenders,
+    - [x] Scope named-unit `hold-nearby`, `hold-province`, `return-unit`, and
+      `enter-enemy-province` movement to the eligible named unit instead of
+      automatically diverting its entire mixed stack. Other units remain
+      available for their own roles; movement-rule restrictions still apply.
+      Planner and host-sanitized split-resolution tests cover this behavior.
+    - [x] Apply the same unit-scoped assignment to selected-unit `fallback`
+      missions; `all: true` remains an all-mobile-unit goal. A mixed-stack
+      fallback split is accepted and resolved through host sanitization.
+    - [x] For `hold-castle` and group/type Castle garrisons, move only the
+      named or eligible unit(s) needed for the hold when splitting is legal.
+      A mixed-stack garrison enters through its configured gate in host
+      resolution, leaving the unassigned unit outside.
+  - [x] Account for route time, visible strength, urgency, required defenders,
     castle garrisons, and progress already made toward the goal.
-  - [ ] Avoid assigning redundant attackers while retaining enough force for
+    Shared scoring discounts route length and visible danger, models battle
+    odds and mission deadlines/progress, and assignment rules retain required
+    defenders and eligible castle garrisons. `tests/bot-players.js` covers the
+    score factors and `tests/bot-resolution.js` covers host-accepted garrison
+    assignments and multi-round progress.
+  - [x] Avoid assigning redundant attackers while retaining enough force for
     uncertain battles and simultaneous threats.
-  - [ ] Reassign units when a goal becomes stale, infeasible, completed, or
+    - [x] During one bot plan, suppress another pursuit of the same attack goal
+      only when an already-ordered immediate attack against the visible,
+      inspectable target clears the normal attack threshold by 20 percentage
+      points. This preserves a reserve for marginal outcomes and simultaneous
+      uncertainty. Distant approaches are not combined or assumed to arrive
+      together, and separate named-unit missions remain eligible. Planner tests
+      cover marginal and strong attacks, distinct missions, insufficient
+      strength, and concealed targets; a host-sanitized simultaneous-resolution
+      test verifies that a target can move away without falsely completing an
+      attack mission. This remains a heuristic, not a guarantee that the
+      immediate attack succeeds or its target stays put.
+  - [x] Reassign units when a goal becomes stale, infeasible, completed, or
     lower priority than immediate safety.
-- [ ] Test single units, mixed stacks, splits, transfers, merges, and castle
+    - [x] Recompute eligible goals and routes from the current observation
+      before applying assignment continuity; stale, completed, unreachable,
+      and infeasible expiring goals cannot retain a movement commitment.
+      Emergency Royal safety runs before goal selection. Planner regressions
+      cover stale/completed assignments and safety overrides; host assignment
+      records are attached only to validated movement orders.
+- [x] Test single units, mixed stacks, splits, transfers, merges, and castle
   garrisons against actual `sanitizePlan` and normal resolution:
-  - [ ] Assert proposed orders are accepted or rejected for the expected
+  - [x] Allow a legal first-step merge into an own mobile army on the route
+    to a goal, including an occupied Castle gate, then replan from the merged
+    army next round. Friendly Towers still terminate routes; armies already
+    reserved, transitioning across a river, or participating in a siege are
+    not intermediate merge targets. Strategy tests cover a stationary gate
+    holder; host-sanitized garrison scenarios verify progress and unit
+    preservation through intermediate merging. Future composition, rest,
+    and simultaneous changes are not assumed to be resolved in advance.
+  - [x] Assert proposed orders are accepted or rejected for the expected
     authoritative rule, with no silent success-shaped fallback.
-  - [ ] Assert accepted orders preserve legal unit ownership and account for
+    A Pawn proposal accepted on an odd-round move turn is rejected when the
+    same order becomes stale on an even-round rest turn; replanning yields an
+    accepted stationary plan (`tests/bot-resolution.js`).
+  - [x] Assert accepted orders preserve legal unit ownership and account for
     all units after split, merge, or transfer.
-  - [ ] Assert multi-round accepted plans make measurable mission or defensive
+    - [x] Mixed-stack named-unit, selected-fallback, and Castle-garrison splits,
+      plus transfers into stationary or moving friendly stacks, are accepted
+      and resolved with
+      assigned units moving, unassigned units retained once at their source,
+      and no duplicated unit IDs. A single-unit merge into a friendly stack
+      also completes its named mission through the host resolver; existing
+      garrisons hold through normal resolution. The moving-target transfer
+      regression verifies the transferred unit follows the target's accepted
+      move and is not stranded at its source square; a deterministic battle
+      verifies the transferred unit joins the target's battle candidate. A
+      forced-defeat battle verifies a transferred unit and the source remainder
+      remain accounted for when the moving target is destroyed. A two-round
+      Castle-garrison case also merges into the friendly army occupying its
+      gate, then transfers only the eligible unit into the Castle; both orders
+      are host-accepted and resolved without duplicating either unit. These
+      deterministic cases cover representative interactions, not every
+      possible unit composition.
+  - [x] Assert multi-round accepted plans make measurable mission or defensive
     progress instead of only producing plausible order shapes.
-- [ ] Cover movement modifiers and uncertainty:
-  - [ ] Terrain, gates, forests, rivers, and board-edge/path constraints.
-  - [ ] Shared allied squares, allied stacks, and fog-of-war visibility.
+    - [x] Host-sanitized bot moves complete named holds and fallback missions,
+      progress Castle garrisons, and resolve higher-value mission conflicts
+      across planning rounds. Movement simulations use the normal resolver and
+      mission progress handlers.
+      The same suite verifies a host-accepted Royal retreat and its continued
+      safety after the next round resolves.
+- [x] Cover movement modifiers and uncertainty:
+  - [x] Terrain, gates, forests, rivers, and board-edge/path constraints.
+    A host-resolved edge-starting mission routes around a mountain and scores;
+    existing regressions cover legal Castle gates, forest defense, and river
+    transitions.
+  - [x] Shared allied squares, allied stacks, and fog-of-war visibility.
+  Host-resolved planning places a bot army on an occupied allied square
+  without merging or losing either stack; strategy checks keep fogged
+  mission targets at their recorded location rather than inferring hidden
+  target positions.
   - [x] Unknown stacks and hidden units without inferring their composition.
     Battle odds add a bounded conservative uncertainty margin for uninspectable
     participants; the bot never reconstructs their hidden unit types. Planner and
     threat-scoring regressions cover the safety effect.
-  - [ ] Pawn/prisoner rest, immobilization, and Force March restrictions.
-  - [ ] Embarkation, disembarkation, and arrival phases for river transitions.
+  - [x] Pawn/prisoner rest, immobilization, and Force March restrictions.
+    Host-resolved tests cover an even-round Pawn waiting, a permitted Force
+    March, an immobilized bot, and splitting a mobile Horse away from a held
+    prisoner so the captive remains at its source.
+  - [x] Embarkation, disembarkation, and arrival phases for river transitions.
+    Host-resolved phase tests verify that transitioning stacks wait while
+    unrelated plans proceed and are accepted.
 - [x] Include the bot's own river-transition phase in its detached observation
   and avoid moving or splitting any stack during embarkation, disembarkation,
   or arrival. Prisoner actions remain available. Tests cover enemy transit
-  isolation, independent orders, real transition helpers and mission scoring
-  with simulated movement; host sanitization and full resolution are not covered.
-- [ ] Evaluate attacks and retreats using visible battle rules:
+  isolation, independent orders, real transition helpers, host sanitization,
+  full movement resolution, and mission scoring.
+- [x] Evaluate attacks and retreats using visible battle rules:
   - [x] Reuse authoritative battle calculations for known participants and
     represent unknown participants as uncertainty, not zero strength. Known
     battle estimates still use `getBattleCandidateData`; uninspectable opponents
     add a bounded uncertainty margin without exposing or inferring their units.
     Planner and threat-scoring regressions cover the conservative effect.
-  - [ ] Account for visible modifiers, terrain, legal retreat routes, and the
+  - [x] Account for visible modifiers, terrain, legal retreat routes, and the
     value of units at risk.
-  - [ ] Never treat hidden units, simultaneous opponent plans, cards, or orders
+    Equipped-defender odds, forest/hill defense, passable escape choices, and
+    Royal safety are covered in `tests/bot-players.js`; `tests/bot-resolution.js`
+    validates that a terrain-aware Royal retreat is accepted and resolved.
+  - [x] Never treat hidden units, simultaneous opponent plans, cards, or orders
     as facts; prefer conservative protection when evidence is incomplete.
+    Hidden-state mutation leaves observations and decisions unchanged;
+    concealed battle participants receive conservative estimates, and
+    simultaneous escape tests confirm that movement into a vacated square
+    does not count as a completed attack.
 - [x] Rank protective retreats using proximity-weighted visible battle odds,
   including destination terrain and known stack strength. The focused strategy
   regression verifies that a threatened Royal prefers a safer forest square.
@@ -671,89 +871,233 @@ assuming a fixed target.
 - [x] Include known friendly garrisons when estimating a merged retreat's
   defense. A deterministic regression confirms the Royal retreats into a
   stronger adjacent friendly stack rather than judging its own stack alone.
-- [ ] Cover tactical threats and siege interactions:
-  - [ ] Royal and capital exposure, threatened castles, and threatened sites.
-  - [ ] Siege resources, progress, timers, cancellation, and legal sallies.
-  - [ ] Coordinated attackers and defenders without assuming allies will make
+- [x] Cover tactical threats and siege interactions:
+  - [x] Royal and capital exposure, threatened castles, and threatened sites.
+    Strategy tests cover capital/Castle threat priorities; host resolution now
+    verifies both an emergency Royal retreat and movement to a threatened
+    resource site.
+  - [x] Siege resources, progress, timers, cancellation, and legal sallies.
+    Existing strategy checks cover siege eligibility, resources, timers, and
+    sallies; a named cancellation mission is accepted and scored through the
+    normal host resolver.
+  - [x] Coordinated attackers and defenders without assuming allies will make
     a particular simultaneous move.
-  - [ ] Simultaneous collisions and the result of competing movement orders.
-- [ ] Verify multi-round progress and correct protective behavior, not just
+    A weak bot force will not attack on the assumption that an adjacent ally
+    will join; host resolution also covers independent allied orders converging
+    on one square without merging ownership.
+  - [x] Simultaneous collisions and the result of competing movement orders.
+    Host-resolved tests cover simultaneous allied convergence and an opponent
+    leaving an attack target before the bot arrives; neither case grants
+    mission credit based on an assumed outcome.
+- [x] Verify multi-round progress and correct protective behavior, not just
   generated order shapes.
+  Host-resolved tests verify multi-round mission scoring and that a threatened
+  Royal retreats from a visible attacker despite a high-value attack mission,
+  then remains on its safer square through the next planning and resolution.
 
 ## 5. Economy, cards, and interactions
 
-- [ ] Plan resource budgets:
-  - [ ] Reserve food needed to prevent rebellion and other mandatory upkeep.
-  - [ ] Set aside resources for urgent defenses and known near-term obligations.
+- [x] Plan resource budgets:
+  - [x] Reserve Food for threatened provinces before purchases, trades, and
+    auction bids. The bot budgets one refill per owned province at Food 3 or
+    less; tests cover preserving the budget and allowing resource-improving
+    trades. Provinces can still rebel if later production or ownership changes
+    invalidate the estimate; the game has no per-unit Food upkeep.
+  - [x] Set aside resources for urgent defenses and known near-term obligations.
     - [x] Preserve the Food and Wood budget for each planned new siege when
-      evaluating purchases; other urgent defenses remain heuristic.
-  - [ ] Compare objective progress, recruitment, upgrades, and production by
-    expected value, cost, and time to benefit.
-  - [ ] Preserve configurable-in-code safety reserves where spending all
-    resources would create a foreseeable risk.
-  - [ ] Test scarcity, surplus, changing prices, and competing purchases.
-- [ ] Improve mercenary lifecycle decisions:
-  - [ ] Compare mercenary cost and expected contribution with recruitment and
-    other uses of the same resources.
-  - [ ] Make auction bids consistent with budget limits and current strategic
-    value; avoid unsupported assumptions about opponents' bids.
-  - [ ] Handle wins, losses, ties, expired auctions, and unaffordable bids.
-  - [ ] Deploy won mercenaries to legal, useful destinations and recover from
-    pending or rejected placements.
-  - [ ] Test multiple bots and competing bids/placements for progress and
-    deadlock-free resolution.
-- [ ] Evaluate every Lucky Card and battle card:
-  - [ ] Inventory cards and their authoritative effects and legal targets.
+      evaluating purchases.
+    - [x] Apply those planned-siege reserves to bot trade proposals and
+      acceptance as well, so trades cannot spend resources committed to a
+      visible legal siege. Food-reserve behavior for endangered provinces
+      remains unchanged; deterministic trade regressions cover spend and
+      resource-improving cases.
+    - [x] Reserve the available Food, Gold, and one Pawn material when a visible
+      active threat is near a Royal/capital Castle with recruitment available.
+      Preserve the reserve against other purchases, trades, and auction bids,
+      but allow the threatened Castle to spend it on its defensive Pawn.
+  - [x] Compare objective progress, recruitment, upgrades, and production by
+    expected value, cost, and time to benefit. Purchase priorities account for
+    objective progress, threat urgency, Builder completion timing and cost,
+    resource yield cadence, and spending cost relative to available stock.
+  - [x] Preserve configurable-in-code safety reserves where spending all
+    resources would create a foreseeable risk. `RESOURCE_RESERVES` centralizes
+    threatened-province Food, siege startup resources, trade buffers, Richest
+    Gold, mercenary Food/Gold, and emergency defense reserves; regressions
+    verify purchases, trades, and bids preserve those amounts.
+  - [x] Test scarcity, surplus, changing prices, and competing purchases.
+    Strategy regressions cover stock shortages and surpluses, relative purchase
+    costs, delayed production, and competition among recruitment, upgrades, and
+    defense priorities.
+- [x] Improve mercenary lifecycle decisions:
+  - [x] Compare mercenary cost and expected contribution with recruitment and
+    other uses of the same resources. Bots resolve regular purchases first,
+    require Gold beyond the contract cost and safety reserves, and now pay no
+    auction premium without a visible threat, objective, or matching mission.
+    Deployment scoring favors threatened or useful stacks and avoids slowing
+    mobile stacks with Pawn companies.
+  - [x] Make auction bids consistent with budget limits and current strategic
+    value; avoid unsupported assumptions about opponents' bids. Bot bids use
+    the observed next price, affordability, and the company-specific limit;
+    regressions confirm no premium without observed strategic value.
+  - [x] Handle wins, losses, ties, expired auctions, and unaffordable bids.
+    Mercenary tests cover winners and losing bidders, stale competing bids,
+    unaffordable offers, no-bid settlement, and both auction deadlines.
+  - [x] Deploy won mercenaries to legal, useful destinations and recover from
+    pending or rejected placements. Host tests cover invalid targets, useful
+    reinforcement choice, cancellation of stale plans, and retreat routing
+    when no merge target remains.
+  - [x] Test multiple bots and competing bids/placements for progress and
+    deadlock-free resolution. A host integration test verifies a second bot
+    accepts a bot-initiated auction, both bots bid to their individual limits,
+    the winner is deployed, the loser pays nothing, and normal round resolution
+    proceeds. Bot-initiated invitations now receive immediate bot responses
+    instead of waiting until the invitation deadline.
+- [x] Evaluate every Lucky Card and battle card:
+  - [x] Inventory cards and their authoritative effects and legal targets.
   - [x] Use only public/observed information when selecting a card or target.
   - [x] Save Stop Sign unless an observed hostile combat stack threatens a
     Castle, Royal, or protected unit; respect alliance and no-attack constraints.
-  - [ ] Use a card only when its likely impact justifies its opportunity cost
-    and it can legally affect the current outcome.
-  - [ ] Test no-card, invalid-target, stale-state, and outcome-changing cases.
-- [ ] Review every special action and document an intentional policy for it;
+  - [x] Harass prioritizes inspectable hostile combat stacks near protected
+    assets, respects Pacifist and no-attack constraints, and is retained when
+    no visible legal target exists. Unit, host-path, and observation-isolation
+    regressions cover target selection.
+  - [x] Rally Home prioritizes returned combat and mission value against the
+    re-entry time saved; prisoner-only retreats remain eligible. Unit,
+    host-path, and observation-isolation regressions cover target selection.
+  - [x] Watchtower chooses an unseen hostile-province square with the greatest
+    estimated newly visible area, using only public province ownership and the
+    bot's own visibility. Unit and observation-isolation regressions cover
+    target selection.
+  - [x] Incite Rebellion prefers visible empty hostile gate squares and then
+    squares next to visible hostile armies; Pacifist and no-attack restrictions
+    are applied. Unit, host-path, and observation-isolation tests cover the
+    targeting policy.
+  - [x] Save Bishop's Veil unless an eligible Bishop can be protected from a
+    visible active opponent combat stack; unit and host tests cover retaining
+    the card without a threat and using it when a threat is visible.
+  - [x] Ignore battle-card prompts whose battle ID no longer matches the
+    pending battle; the host regression verifies the card remains in hand.
+  - [x] For concealed battles, measure the card's marginal benefit against the
+    same estimated baseline. Uncertainty no longer creates an artificial gain
+    for a ward with no terrain effect or Inspiring Speech at capped odds;
+    strategy regressions also preserve useful ward use near a Royal.
+  - [x] Use a card only when its likely impact justifies its opportunity cost
+    and it can legally affect the current outcome. Card-specific target and
+    value policies gate regular cards; battle cards require a meaningful
+    estimated improvement, and private-information cards remain unused.
+  - [x] Test no-card, invalid-target, stale-state, and outcome-changing cases.
+    Lucky Card rule tests cover invalid and newly stale targets; bot strategy
+    and host tests cover empty hands, saved cards, consequential use, and stale
+    battle IDs.
+
+### Lucky Card policy inventory
+
+The card names, effects, and target rules are defined by
+`LUCKY_CARD_CATEGORIES`, `LUCKY_CARD_TYPES`, and `useLuckyCard()` in
+`js/resource-purchases.js`; host selection runs through `botUseCards()` and
+battle-card decisions through `useBotBattleCards()`.
+
+| Card(s) | Legal effect/target | Bot policy |
+|---|---|---|
+| Stop Sign | Immobilize one other player for the normal duration | Use only against an observed hostile force threatening a Castle, Royal, or protected unit; respect alliance and no-attack rules. |
+| Bishop's Veil | Conceal one owned Bishop stack | Prefer an eligible Bishop stack near visible threats. |
+| Watchtower | Reveal an area around a chosen square | Choose an unseen square in hostile territory with maximum estimated new visibility, based on public ownership and own vision. |
+| Force March | Give an eligible own stack one move on a Pawn-rest round | Use only when the normal plan contains a move that benefits from it. |
+| Prisoner Release | Randomly free one of the bot's prisoners held by a hostile player | Use when a legal target exists; release is a useful recovery action, and it does not release captives the bot holds. |
+| Rally Home | Accelerate one own retreating army | Choose by expected combat/mission value returned per round saved. |
+| Harass | Remove one random eligible unit from a visible hostile stack into retreat | Target an inspectable combat stack, favoring visible threats to protected assets; do not guess at concealed composition. |
+| Ambush Ward, High Ground Ward, Inspiring Speech | Modify the current battle before its roll | Use `useBattleCard()` only when the observed change is meaningful, with concealed participants treated conservatively. |
+| Incite Rebellion | Place a Rebel Pawn on an empty passable non-Castle square | Prefer visible hostile gate squares, then squares adjacent to visible hostile armies; obey Pacifist/no-attack restrictions. |
+| Sabotage | Reduce an active hostile province's food, possibly causing rebellion | Prefer low-food targets, but avoid immediate rebellion that defeats an active raid or Castle-capture goal. |
+| General Taxes | Choose one resource stolen from every other player, including allies | Use only when every active opponent's balance is visible and no alliance, Pacifist, or no-attack constraint would be violated. |
+| Resources Burglar | Steal all resources from one active player, including allies | Target only a non-allied opponent whose stockpile is visible and whose target is not prohibited by Pacifist or an active no-attack mission. |
+| Good Harvest Season | Refill owned province food meters | Use only when at least one owned province needs food. |
+| Blacksmith Gift, Builders Tax Cut | Upgrade eligible own armour/Castle targets | Choose the eligible target with the best existing purchase priority. |
+| Expose Ambition, Steal Mission Plans, Spyglass | Reveal another player's private objectives or live plans | Intentionally unused: bots do not inspect other players' private objectives or plans. |
+| Intercept Messenger | Copy another player's private messages | Intentionally unused: bots do not read or send private chat. |
+
+These are selection policies, not guarantees that a card changes the eventual
+outcome; host-side rules still validate targets and apply effects.
+
+### Other special-action policy inventory
+
+| Action | Bot policy |
+|---|---|
+| Capture fate and prisoner actions | Compare active capture, hold, release, and kill missions with Bounty custody progress, Executioner value, and the captive's owner. Keep a new capture when no supported objective justifies another fate. |
+| Alliance requests and war | Accept only when `wantsAlliance` finds no conflicting hostile mission, objective, territory-protection goal, custody progress, or Plotter captive. Request alliances for Pacifist, avoidance, or rescue needs; end an existing alliance only for an active hostile goal or a visible Keep Enemies Out threat. |
+| Resource trades | Propose one-for-one trades from surplus toward the bot's most urgent shortage, preserving food, siege, defense, and Richest reserves. Accept only if the resulting stock respects reserves and the marginal resource value is nonnegative. Hidden recipient stock is not inferred. |
+| Allied spoils | Prefer the bot when the Castle or prisoners advance its active objectives or missions; otherwise choose the lowest public score. If votes conflict, bots concede to the human vote, or to the first participant in an all-bot disagreement. |
+| Mercenary auctions and placements | Bid only when affordable within observed strategic value and safety reserves; place a won company on a legal useful stack, otherwise reconcile the pending placement rather than inventing a target. |
+
+- [x] Review every special action and document an intentional policy for it;
   private-chat and intercept actions remain deliberately excluded.
-- [ ] Improve prisoner management, trades, diplomacy, alliances, war decisions,
+- [x] Improve prisoner management, trades, diplomacy, alliances, war decisions,
   and allied-spoils voting:
-  - [ ] Compare each action with the bot's active missions, objectives,
+  - [x] Compare each action with the bot's active missions, objectives,
     treaties, custody progress, and visible strategic state.
-  - [ ] Handle proposal, acceptance, rejection, expiry, and conflicting
+    - [x] Active Defeat, Death, Protector, Homewrecker, and Plotter objectives
+      block alliances with their named target; an active Conquer objective
+      blocks an alliance with the current owner of its named Castle. The host
+      ends an existing alliance for an active hostile objective, while
+      completed objectives and a Castle no longer owned by that player do not
+      trigger a declaration of war. Strategy and host lifecycle tests cover
+      these decisions. Prisoner, trade, and spoils policies are covered by
+      deterministic strategy tests.
+  - [x] Handle proposal, acceptance, rejection, expiry, and conflicting
     simultaneous proposals without assuming the other party's response.
-  - [ ] Test that choices do not violate Pacifist, protection, or Bounty
+    Host lifecycle tests cover bot responses before human commitment, repeated
+    and stale replies, unanswered-request expiry, trade conflicts, and spoils
+    disagreement without assuming a future human response.
+  - [x] Test that choices do not violate Pacifist, protection, or Bounty
     constraints.
-- [ ] Test repeated, stale, invalid, unaffordable, conflicting, and unavailable
+    Strategy tests cover Pacifist action limits, protected assets, and Bounty
+    custody; host tests cover rejected and stale actions.
+- [x] Test repeated, stale, invalid, unaffordable, conflicting, and unavailable
   actions; surface errors instead of silently reporting success.
+  Diplomacy and resource-trade suites cover repeated, stale, invalid,
+  unaffordable, conflicting, and expired requests. Bot action failures are
+  logged, notified, or thrown by the host path; invalid movement orders are
+  discarded with an explicit warning and notice.
 
 ## 6. Multiplayer lifecycle and information safety
 
-- [ ] Extend observation-isolation and hidden-information-invariance tests to
+- [x] Extend observation-isolation and hidden-information-invariance tests to
   host-side decisions:
-  - [ ] Economy, cards, auctions, and pending placements.
-  - [ ] Diplomacy, trades, alliances, capture, and prisoner release.
-  - [ ] Battle results and allied-spoils decisions.
+  - [x] Economy, cards, auctions, and pending placements.
+  - [x] Diplomacy, trades, alliances, capture, and prisoner release.
+  - [x] Battle results and allied-spoils decisions.
     - [x] Battle-card selection uses the bot's own contents and inspectable
       participants from its observation; concealed opponents use an anonymous
       conservative estimate instead of authoritative composition or terrain
       bonuses. A regression mutates hidden composition and terrain metadata
       while holding the observation constant.
-  - [ ] Mutate hidden state while holding the observation constant and assert
+  - [x] Mutate hidden state while holding the observation constant and assert
     bot decisions remain unchanged.
-- [ ] Exercise multiplayer combinations:
-  - [ ] One human plus bots and multiple humans plus bots, with 2–4 total
+    `tests/bot-observation.js` compares movement, prisoner, capture, alliance,
+    trade, purchase, auction, placement, and special-action decisions after
+    changing concealed opponent state; `tests/bot-players.js` covers hidden
+    battle composition and hill history, and host tests cover battle cards and
+    allied spoils.
+- [x] Exercise multiplayer combinations:
+  - [x] One human plus bots and multiple humans plus bots, with 2–4 total
     players.
-  - [ ] Standard/custom setups, supported board sizes, starting modes,
+  - [x] Standard/custom setups, supported board sizes, starting modes,
     agreement claims, and fog/resource settings.
-  - [ ] Timer enabled/disabled, commit/unlock/expiry, and simultaneous
+  - [x] Timer enabled/disabled, commit/unlock/expiry, and simultaneous
     proposals.
-  - [ ] Auctions, placements, battle/spoils decisions, elimination, and
+  - [x] Auctions, placements, battle/spoils decisions, elimination, and
     spectating.
-  - [ ] Disconnect/reconnect, skipping disconnected humans, game over,
+  - [x] Disconnect/reconnect, skipping disconnected humans, game over,
     restart, and lobby return.
-- [ ] Confirm bots never take a human slot, commit before allowed, alter human
+  `tests/multiplayer-turns.js` exercises representative combinations across
+  these cases, including two-human/two-bot agreement and competing bot
+  auctions. It does not enumerate every possible cross-product of settings.
+- [x] Confirm bots never take a human slot, commit before allowed, alter human
   authority, or block a match when bot input is required.
-- [ ] Verify partial-plan recovery with real bot proposals and authoritative
+- [x] Verify partial-plan recovery with real bot proposals and authoritative
   validation:
-  - [ ] Recover from rejected, missing, stale, and partially accepted orders.
-  - [ ] Assert accepted plans make progress across rounds and do not duplicate
+  - [x] Recover from rejected, missing, stale, and partially accepted orders.
+  - [x] Assert accepted plans make progress across rounds and do not duplicate
     already resolved actions.
 - [ ] Run browser smoke tests where available. Record explicitly if real
   Supabase/network end-to-end testing is unavailable.
@@ -779,11 +1123,44 @@ assuming a fixed target.
   at the cost of regressions in safety, legality, or mission progress.
 - [ ] Define regression thresholds and report sample size and variance so
   small or noisy runs are not treated as conclusive.
-- [ ] Update user-facing documentation to describe only behavior that is
+- [x] Update user-facing documentation to describe only behavior that is
   implemented and tested, with limitations stated plainly.
+  - [x] README describes the conservative same-turn attack-allocation rule and
+    states that distant approaches and a target's continued presence are not
+    assumed.
+  - [x] README describes selected-unit fallback and Castle-garrison assignment
+    behavior added here; it does not claim that all bot missions are covered.
+  - [x] README now summarizes tested trade, allied-spoils, Lucky Card, and
+    battle-card policies, including their information and outcome limitations.
 - [ ] Keep `FEATURES_AND_CORNER_CASES.md` aligned with its project workflow:
   ask before editing it unless the user has approved that update.
-- [ ] Do not commit unless explicitly requested.
+- [x] Do not commit unless explicitly requested.
+
+## Latest verification checkpoint
+
+This checkpoint passed `node tests/bot-players.js`,
+`node tests/bot-missions.js`, `node tests/bot-observation.js`,
+`node tests/bot-resolution.js`, `node tests/bot-benchmark.js`,
+`node tests/objectives.js`, `node tests/battle-rules.js`,
+`node tests/lucky-cards.js`, `node tests/diplomacy.js`,
+`node tests/resource-trades.js`, `node tests/mercenaries.js`,
+`node tests/automatic-battles.js`, `node tests/private-chat.js`, and
+`gjs tests/multiplayer-turns.js`. The multiplayer turn suite also verifies
+that an empty bot card hand causes no card-use request.
+
+`node tests/prisoners.js` fails at the unrelated UI assertion
+`Outside click only dismisses the popup` (line 761). That fixture and the
+sources it loads are unchanged from `HEAD`; it does not load bot strategy.
+The earlier checkpoint also recorded an unchanged allied-square tooltip
+fixture's missing `getBoundingClientRect`; neither unrelated UI issue was
+repaired. `node tests/tutorial-ui.js` could not run because Playwright is not
+installed. Firefox is present, but its headless screenshot did not complete
+reliably; no browser smoke test or live Supabase multiplayer test was completed.
+
+The seeded bot-vs-bot benchmark, baseline comparison and regression thresholds
+remain incomplete. Multiplayer tests cover representative combinations, not
+the full settings cross-product. `FEATURES_AND_CORNER_CASES.md` was not edited:
+its workflow requires asking before that update. No commit was created.
 
 ## Suggested execution order
 

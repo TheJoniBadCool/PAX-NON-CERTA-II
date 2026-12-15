@@ -13,6 +13,7 @@ function element() {
             this.children.push(child);
             Object.defineProperty(child, 'parentElement', { value: this, writable: true, configurable: true });
         },
+        append(...children) { children.forEach(child => this.appendChild(child)); },
         listeners: {},
         addEventListener(type, handler) { this.listeners[type] = handler; },
         removeEventListener(type, handler) { if (this.listeners[type] === handler) delete this.listeners[type]; },
@@ -44,6 +45,7 @@ function element() {
     return node;
 }
 const elements = new Map();
+const logs = [];
 const boardEl = element();
 const customSetupBoardEl = element();
 boardEl.parentElement = element();
@@ -56,12 +58,18 @@ const context = vm.createContext({
         body: element(),
         documentElement: { clientWidth: 360, clientHeight: 640 },
         createElement: element,
+        querySelector() { return element(); },
         querySelectorAll() { return []; },
         getElementById(id) {
-            if (!elements.has(id)) elements.set(id, element());
+            if (!elements.has(id)) {
+                const node = element();
+                node.parentElement = element();
+                elements.set(id, node);
+            }
             return elements.get(id);
         }
-    }, boardEl, customSetupBoardEl, customMapPreview: null, logAction() {},
+    }, boardEl, customSetupBoardEl, customMapPreview: null,
+    logAction(message) { logs.push(message); },
     window: {
         addEventListener(type, handler) { (windowListeners[type] ||= new Set()).add(handler); },
         removeEventListener(type, handler) { windowListeners[type]?.delete(handler); }
@@ -1066,9 +1074,42 @@ state.board[0][1] = {
     contents: [api.createUnit(2, 'p', 'raiding-pawn')]
 };
 state.provinceResources[0] = { type: 'food', productionChance: 100, row: 0, column: 1 };
-assert.throws(() => api.resolveResourceProduction(1, () => 0),
-    /no capital Tower, King, or Queen to receive raid resources/,
-    'Raid production without an eligible holder is an invalid game state');
+state.provinceResources[0] = [
+    state.provinceResources[0],
+    { type: 'wood', productionChance: 100, row: 0, column: 2 }
+];
+const logCount = logs.length;
+assert.equal(api.resolveResourceProduction(1, () => 0), true,
+    'A surviving raider without a resource holder must not block round resolution');
+assert.equal(state.resources[1].food, 0, 'Raid output cannot be stored on a Pawn');
+assert.equal(state.resources[0].food, 0, 'The raider still blocks owner production');
+assert.equal(state.resources[0].wood, 1, 'Other sites finish production after an unstoreable raid');
+assert.match(logs[logCount], /P2's raid production was lost: no capital Tower, King, or Queen/);
+assert.equal(state.lastResourceProductionRound, 1);
+assert.equal(api.resolveResourceProduction(1, () => 0), false);
+assert.equal(logs.length, logCount + 1, 'Duplicate resolution cannot repeat a lost raid');
+state.provinceResources[0][0].productionChance = 0;
+assert.equal(api.resolveResourceProduction(2, () => 0.999), true);
+assert.equal(logs.length, logCount + 1, 'Failed production checks do not report lost resources');
+state.provinceResources[0][0].productionChance = 100;
+state.retreating[1].push({
+    player: 2, contents: [api.createUnit(2, 'k', 'retreating-king')]
+});
+assert.equal(api.resolveResourceProduction(3, () => 0), true);
+assert.equal(state.retreating[1][0].contents[0].resourceStockpile.food, 1,
+    'A retreating King can still store raid output after the last province is lost');
+state.retreating[1] = [];
+const competingQueen = api.createUnit(3, 'q', 'competing-queen');
+state.board[0][1] = [state.board[0][1], {
+    id: 'competing-raider', player: 3, type: 'q',
+    contents: [competingQueen, api.createUnit(3, 'p', 'competing-pawn')]
+}];
+assert.equal(api.resolveResourceProduction(4, () => 0), true);
+assert.equal(state.resources[2].food, 0,
+    'A lost raid is not reassigned to another raider or duplicated');
+assert.equal(api.resolveResourceProduction(5, () => 0.999), true);
+assert.equal(competingQueen.resourceStockpile.food, 1,
+    'A competing raider with a holder still receives output when chosen');
 
 state.reset();
 state.boardSize = 16;

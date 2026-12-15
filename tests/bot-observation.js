@@ -20,6 +20,7 @@ vm.runInContext(`
         eliminated: [false, false, true, true],
         diplomacy: [{ players: [0, 1], status: 'war', requestedBy: null }],
         provinceResources: [{ type: 'food', row: 0, column: 1 }, ...Array(15).fill(null)],
+        provinceRecruitmentUsed: Array(16).fill(false),
         provinceFood: Array(16).fill(null), provinceFoodOwners: Array(16).fill(null),
         scores: [1, 2, 0, 0],
         resources: [{ gold: 3 }, { gold: 99 }, {}, {}], showResourcesToOthers: false,
@@ -80,6 +81,8 @@ assert.equal(observation.resourceProductionInterval, 4,
     'The public resource-production schedule is available to the bot');
 assert.equal(observation.victoryPoints, 24,
     'The public victory threshold is available for conservative objective timing');
+assert.equal(observation.provinceRecruitmentUsed[0], false,
+    'The bot can see whether its province can still recruit this round');
 assert.equal(observation.board[1][2][0].id, 'visible');
 assert.equal(observation.visibility[2][2],
     vm.runInContext('getTerritoryDistance([1, 1], [2, 2]) <= 1', context));
@@ -162,7 +165,11 @@ const interactions = view => ({
     bid: bots.mercenaryBidLimit(view, { type: 'n' }),
     forceMarch: bots.forceMarchTarget(view, ['own']),
     hostileAction: bots.mayUseHostileAction(view, 2),
-    sabotage: bots.sabotageTarget(view)
+    sabotage: bots.sabotageTarget(view),
+    harass: bots.harassTarget(view, [2]),
+    rallyHome: bots.rallyHomeTarget(view),
+    watchtower: bots.watchtowerTarget(view),
+    rebelPawn: bots.rebelPawnTarget(view, [2])
 });
 const bountyCapture = view => {
     view.round = 1;
