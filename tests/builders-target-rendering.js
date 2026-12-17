@@ -23,6 +23,7 @@ const context = vm.createContext({
 ['constants', 'models', 'game-state', 'map-geometry', 'board-utils', 'capital-rules', 'board-renderer'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState(); ({ state: gameState, renderBoard })`, context);
+api.state.seaEnabled = false;
 api.state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
 api.renderBoard();
 assert(boardEl.children[5 * 12 + 7].classList.contains('sq-lucky-target'));

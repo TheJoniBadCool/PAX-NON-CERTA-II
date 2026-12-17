@@ -75,7 +75,7 @@ const api = vm.runInContext(`({
     recordMissionBattle, recordMissionAttack, recordMissionRaid, recordMissionCastleOwnership,
     recordMissionSiegeStart, recordMissionSiegeCancel, recordMissionCapture,
     recordMissionPrisonerRelease, recordDefendorCastleLoss,
-    recordPacifistAttack, recordPacifistBattle,
+    recordPacifistAttack, recordPacifistBattle, getProvinceOwners, getProvinceIndex,
     getMissionTargetSquares, getMissionLabel, resolveResourceProduction, registerSiegeStarts,
     getBotObservation, planBot: BotPlayers.plan, getValidMovesForPiece,
     beginCaptureChoices, decideCapture, restorePrisoner, releaseAlliancePrisoners,
@@ -88,6 +88,10 @@ const api = vm.runInContext(`({
     getCustomMap: () => customMapPreview?.starting
 })`, context);
 const state = api.state;
+for (const prefix of ['mp-', 'custom-']) {
+    document.getElementById(`${prefix}sea-enabled`).checked = false;
+    document.getElementById(`${prefix}sea-shape`).value = 'island';
+}
 const players = api.players;
 assert.equal(state.victoryPoints, 24);
 assert.equal(state.defeatPoints, -24);
@@ -561,26 +565,41 @@ async function run() {
     start();
     assert.deepEqual(Array.from(state.executionCounts), Array(players.length).fill(0),
         'Starting a new game resets execution counts');
-    const pacifist = { kind: 'pacifist', label: 'Pacifist: never attack another player',
+    const pacifist = {
+        kind: 'pacifist',
+        label: 'Pacifist: never attack another player outside provinces you own',
         points: 6, completed: true };
     state.objectives = [[pacifist], [], [], []];
+    const provinces = api.getProvinceOwners(state.board);
+    const squares = state.board.flatMap((row, r) =>
+        row.map((_, c) => [r, c, provinces[api.getProvinceIndex(r, c, state.boardSize)]]));
+    const ownedSquare = squares.find(([, , owner]) => owner === 1)?.slice(0, 2);
+    const outsideSquare = squares.find(([, , owner]) => owner !== 1)?.slice(0, 2);
+    assert(ownedSquare && outsideSquare, 'Pacifist tests need owned and unowned provinces');
     const attacker = { player: 1, pieceId: 'attacker', contents: [{ id: 'a', player: 1, type: 'p' }],
         visibleTargetIds: ['defender'] };
     const pacifistDefender = { player: 2, pieceId: 'defender', contents: [{ id: 'd', player: 2, type: 'p' }],
         isStationary: true };
-    api.recordPacifistBattle({ type: 'TARGET', candidates: [pacifistDefender, { ...attacker, visibleTargetIds: [] }] });
-    api.recordPacifistBattle({ type: 'TARGET', candidates: [attacker, { ...pacifistDefender, isStationary: false }] });
+    api.recordPacifistBattle({ type: 'TARGET', targetSquare: outsideSquare,
+        candidates: [pacifistDefender, { ...attacker, visibleTargetIds: [] }] });
+    api.recordPacifistBattle({ type: 'TARGET', targetSquare: outsideSquare,
+        candidates: [attacker, { ...pacifistDefender, isStationary: false }] });
     api.recordPacifistBattle({ type: 'SWAP', candidates: [attacker, pacifistDefender] });
     api.recordPacifistBattle({ type: 'SALLY', candidates: [attacker, pacifistDefender] });
-    api.recordPacifistAttack(1, 0);
+    api.recordPacifistAttack(1, 0, outsideSquare);
+    api.recordPacifistBattle({ type: 'TARGET', targetSquare: ownedSquare,
+        candidates: [attacker, pacifistDefender] });
+    api.recordPacifistAttack(1, 2, ownedSquare);
     state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(1)).status = 'allied';
-    api.recordPacifistAttack(1, 2);
+    api.recordPacifistAttack(1, 2, outsideSquare);
     state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(1)).status = 'war';
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], 6, 'Ambushes, simultaneous collisions, defense and rebels preserve Pacifist');
-    api.recordPacifistBattle({ type: 'TARGET', candidates: [attacker, pacifistDefender] });
+    assert.equal(state.scores[0], 6,
+        'Attacks in owned provinces, ambushes, defense, simultaneous collisions and rebels preserve Pacifist');
+    api.recordPacifistBattle({ type: 'TARGET', targetSquare: outsideSquare,
+        candidates: [attacker, pacifistDefender] });
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], 0, 'Attacking a visible stationary player fails Pacifist');
+    assert.equal(state.scores[0], 0, 'Attacking a visible stationary player outside owned provinces fails Pacifist');
     assert.match(api.getObjectiveLabel(pacifist), /failed permanently/);
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0, 'Pacifist cannot be restored');
@@ -1676,7 +1695,7 @@ async function run() {
     state.objectives = [[{ kind: 'pacifist', label: 'Pacifist', points: 6, completed: true }], [], [], []];
     state.plans[0] = [{ pieceId: siegePawn.id, from: [4, 1], to: [4, 0] }];
     await api.resolveAllMoves();
-    assert(state.objectives[0][0].attackedPlayer, 'A real siege on a visible Tower fails Pacifist');
+    assert(state.objectives[0][0].attackedPlayer,     'A real siege on a visible Tower outside owned provinces fails Pacifist');
     assert.equal(state.scores[0], 0, 'Siege failure is scored at round end');
 
     for (const scenario of ['visible', 'concealed', 'simultaneous']) {
@@ -1693,8 +1712,11 @@ async function run() {
         if (simultaneous) state.plans[1] = [{ pieceId: stationaryPawn.id, from: [3, 5], to: [3, 4] }];
         const resolution = api.resolveAllMoves();
         for (let tick = 0; tick < 10; tick++) await Promise.resolve();
-        assert.equal(Boolean(state.objectives[0][0].attackedPlayer), scenario === 'visible',
-            'Real movement distinguishes visible attacks from ambushes and simultaneous collisions');
+        const targetProvinceOwner = api.getProvinceOwners(state.board)[
+            api.getProvinceIndex(3, 4, state.boardSize)];
+        assert.equal(Boolean(state.objectives[0][0].attackedPlayer),
+            scenario === 'visible' && targetProvinceOwner !== 1,
+            'Real movement fails Pacifist only for visible attacks outside owned provinces');
         document.getElementById('btn-start-battle').onclick();
         if (state.pendingCapture) {
             for (const unit of [...state.pendingCapture.contents]) {
@@ -1703,7 +1725,7 @@ async function run() {
         }
         document.getElementById('btn-proceed-battle').onclick();
         await resolution;
-        assert.equal(state.scores[0], scenario === 'visible' ? 0 : 6);
+        assert.equal(state.scores[0], scenario === 'visible' && targetProvinceOwner !== 1 ? 0 : 6);
     }
 
     start();

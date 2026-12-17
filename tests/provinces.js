@@ -34,6 +34,7 @@ const api = vm.runInContext(`const gameState = new GameState();
        renderBoard, renderMapPreview, createUnit, isTowerPiece, getTerritoryMap,
        rebelId: REBEL_PLAYER_ID })`, context);
 const { state } = api;
+state.seaEnabled = false;
 const tint = square => square.className.match(/\bzone-p(\d+)\b/)?.[1] || null;
 
 function checkRendering(expectedOwners) {

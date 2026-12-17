@@ -36,6 +36,13 @@ assert(!battleFieldEl.innerHTML.includes('<small>'), 'Units must not repeat stat
 assert(!battleFieldEl.innerHTML.includes('battle-candidate-names'), 'Unit names must not occupy a separate row');
 assert(!battleFieldEl.innerHTML.includes('+0%</span>'), 'Zero bonuses must not occupy badges');
 
+renderBattleCandidates({ candidates: [candidate(1, 'p', 4), candidate(2, 'p', 3)] });
+assert(battleFieldEl.innerHTML.includes('Size advantage: +5%') &&
+    battleFieldEl.innerHTML.includes('max(0, max(0, 1 − (smaller/larger) − 25%) + ((larger − smaller) × 5%))'),
+    'A one-unit size advantage must show its bonus and the updated formula');
+assert(battleFieldEl.innerHTML.includes('Chance to win 55.0%'),
+    'The displayed odds must include the updated size bonus');
+
 const formationUnits = candidate(1, 'p', 5).contents;
 const formationPositions = getBattleFormation(formationUnits, true);
 assert(formationPositions.get(formationUnits[1].id).y - formationPositions.get(formationUnits[0].id).y === 45,

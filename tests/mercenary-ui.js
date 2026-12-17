@@ -2,6 +2,16 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const css = fs.readFileSync('styles.css', 'utf8');
+const boardBadgeStyle = css.match(/\.territory-board \.mercenary-board-badge\s*\{([^}]*)\}/);
+assert(boardBadgeStyle, 'The map has a dedicated mercenary badge style');
+for (const dimension of ['width', 'height']) {
+    assert.match(boardBadgeStyle[1], new RegExp(`${dimension}:\\s*calc\\(var\\(--unit-font\\) \\* \\.24\\)`),
+        `Mercenary badge ${dimension} scales with the map unit`);
+}
+assert.match(boardBadgeStyle[1], /box-sizing:\s*border-box/);
+assert.match(boardBadgeStyle[1], /border-width:\s*calc\(var\(--unit-font\) \* \.02\)/);
+assert.match(boardBadgeStyle[1], /font-size:\s*calc\(var\(--unit-font\) \* \.16\)/);
 const elements = new Map();
 const handlers = new Map();
 const timers = new Map();
@@ -20,7 +30,7 @@ function element() {
         dataset: {}, style: {}, disabled: false, children: [], html: '',
         classList: {
             add: value => classes.add(value),
-            remove: value => classes.delete(value),
+            remove: (...values) => values.forEach(value => classes.delete(value)),
             contains: value => classes.has(value),
             toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value)
         },
@@ -50,8 +60,10 @@ function element() {
         focus() { document.activeElement = this; },
         scrollIntoView(options) { this.scrolledIntoView = options; },
         querySelectorAll(selector) {
-            return selector === '[data-mercenary-action]'
-                ? this.children.filter(button => button.dataset.mercenaryAction) : [];
+            if (selector === '[data-mercenary-action]') {
+                return this.children.filter(button => button.dataset.mercenaryAction);
+            }
+            return selector === '.territory-army' ? this.armies || [] : [];
         },
         querySelector(selector) {
             if (selector === '[data-mercenary-countdown]') return this.countdown ||= element();
@@ -61,7 +73,14 @@ function element() {
     };
     return node;
 }
-const boardEl = { children: [] };
+const boardHandlers = new Map();
+const boardEl = {
+    children: [],
+    addEventListener(type, callback, capture = false) {
+        if (!boardHandlers.has(type)) boardHandlers.set(type, []);
+        boardHandlers.get(type).push({ callback, capture });
+    }
+};
 const context = vm.createContext({
     console, document, boardEl, Date: { now: () => now },
     window: { addEventListener(type, callback, capture = false) {
@@ -82,7 +101,7 @@ const context = vm.createContext({
     'mercenaries', 'mercenary-ui'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState(); ({
-    state: gameState, renderMercenaryButton, renderMercenaryPanel,
+    state: gameState, renderMercenaryButton, renderMercenaryPanel, refreshMercenaryBoardTargets,
     startMercenaryPurchase, applyMercenaryAuctionAction
 })`, context);
 const state = api.state;
@@ -284,17 +303,96 @@ assert.equal(controls().length, 0);
 state.mercenaryAuction = null;
 state.mercenaryContracts = [{ companyId: 'A', player: 1, pendingPlacement: true }];
 boardEl.children = Array.from({ length: state.boardSize ** 2 }, element);
+boardEl.children.forEach((square, index) => {
+    square.parentElement = boardEl;
+    square.dataset.row = String(Math.floor(index / state.boardSize));
+    square.dataset.column = String(index % state.boardSize);
+});
+const friendlyArmy = element();
+friendlyArmy.dataset.pieceId = 'target';
+const enemyArmy = element();
+enemyArmy.dataset.pieceId = 'other-target';
+boardEl.children[0].armies = [friendlyArmy];
+boardEl.children[1].armies = [enemyArmy];
 api.renderMercenaryPanel();
 assert.equal(controls().length, 2);
+assert(overlay.classList.contains('mercenary-deployment-overlay'), 'Deployment uses the button-relative layout');
+assert(!overlay.classList.contains('mercenary-shop-overlay'), 'Deployment keeps the mandatory modal overlay');
+assert.match(overlay.innerHTML, /aria-modal="false"/);
+blocked = false;
+handlers.get('click').find(handler => handler.capture).callback({
+    target: { closest: () => null },
+    preventDefault() { blocked = true; }, stopImmediatePropagation() {}
+});
+assert(blocked, 'Deployment still blocks other controls');
 assert.equal(controls()[0].dataset.mercenaryAction, 'place');
 assert.equal(controls()[0].dataset.target, 'target');
 assert.equal(controls()[1].dataset.mercenaryAction, 'locate');
 assert.match(overlay.innerHTML, /aria-label="Locate Pawn at T1"/);
+assert(boardEl.children[0].classList.contains('sq-mercenary-target'), 'Eligible targets are highlighted immediately');
+assert(!boardEl.children[1].classList.contains('sq-mercenary-target'), 'Enemy pieces are not highlighted');
+assert(friendlyArmy.classList.contains('mercenary-deployment-target'), 'Eligible pieces glow on the board');
+assert(!enemyArmy.classList.contains('mercenary-deployment-target'), 'Enemy pieces do not glow');
+vm.runInContext(fs.readFileSync('js/board-renderer.js', 'utf8'), context);
+vm.runInContext('bindBoardInteractions()', context);
+const boardClick = (square, pieceId = null) => {
+    const army = pieceId === null ? null : { dataset: { pieceId } };
+    const target = { closest: selector => selector === '.square' ? square :
+        selector === '.territory-army' ? army : null };
+    let blocked = false;
+    const event = {
+        target, preventDefault() {}, stopImmediatePropagation() { blocked = true; }
+    };
+    handlers.get('click').find(handler => handler.capture).callback(event);
+    if (!blocked) boardHandlers.get('click').find(handler => handler.capture).callback(event);
+    return blocked;
+};
+request = undefined;
+assert(boardClick(boardEl.children[1], 'other-target'));
+assert.equal(request, undefined, 'Enemy pieces cannot be selected');
+assert(boardClick(boardEl.children[0], 'target'));
+assert.deepEqual(request, ['place', 'A', null, 'target', null], 'Clicking an eligible piece requests deployment');
+request = undefined;
+assert(boardClick(boardEl.children[0]));
+assert.deepEqual(request, ['place', 'A', null, 'target', null], 'Clicking the eligible square also deploys');
+const secondTarget = { id: 'target-2', player: 1, type: 'p', contents: [{ id: 'pawn-2', player: 1, type: 'p' }] };
+state.board[0][0] = [state.board[0][0], secondTarget];
+api.renderMercenaryPanel();
+request = undefined;
+assert(boardClick(boardEl.children[0]));
+assert.equal(request, undefined, 'An ambiguous shared square does not choose a stack arbitrarily');
+assert(boardClick(boardEl.children[0], 'target-2'));
+assert.deepEqual(request, ['place', 'A', null, 'target-2', null], 'Individual stacks on a shared square are selectable');
+state.board[0][0] = state.board[0][0][0];
+api.renderMercenaryPanel();
+context.getSiegeAtSquare = ([row, column]) => row === 0 && column === 0;
+api.refreshMercenaryBoardTargets();
+assert(!boardEl.children[0].classList.contains('sq-mercenary-target'), 'Besieged stacks are not highlighted');
+request = undefined;
+assert(boardClick(boardEl.children[0], 'target'));
+assert.equal(request, undefined, 'A stale highlight cannot deploy to an ineligible stack');
+context.getSiegeAtSquare = () => null;
+while (state.board.length < state.boardSize) state.board.push([]);
+state.seaEnabled = true;
+state.seaBoard = [secondTarget];
+const seaSquare = element();
+seaSquare.parentElement = boardEl;
+seaSquare.dataset.row = String(state.boardSize);
+seaSquare.dataset.column = '0';
+boardEl.children.push(seaSquare);
+api.refreshMercenaryBoardTargets();
+assert(boardEl.children[0].classList.contains('sq-mercenary-target'));
+assert(seaSquare.classList.contains('sq-mercenary-target'), 'Eligible sea stacks are highlighted');
+assert(boardClick(seaSquare, 'target-2'));
+assert.deepEqual(request, ['place', 'A', null, 'target-2', null], 'Eligible sea stacks are selectable');
+state.seaEnabled = false;
+state.seaBoard = [];
+api.renderMercenaryPanel();
 const locate = controls()[1];
 const previousRequest = request;
 const locateClick = () => click({ closest: selector => selector === '[data-mercenary-action]' ? locate : null });
 locateClick();
-assert(boardEl.children[0].classList.contains('sq-mercenary-target'));
+assert(boardEl.children[0].classList.contains('sq-mercenary-located'));
 assert(boardEl.children[0].scrolledIntoView, 'Locating scrolls the target into view');
 assert.equal(request, previousRequest, 'Locating never sends a multiplayer action');
 assert(state.mercenaryContracts[0].pendingPlacement, 'Locating does not deploy the mercenary');
@@ -305,11 +403,11 @@ const target = state.board[0][0];
 state.board[0][0] = null;
 state.board[0][1] = target;
 locateClick();
-assert(!boardEl.children[0].classList.contains('sq-mercenary-target'), 'Only the latest square is highlighted');
-assert(boardEl.children[1].classList.contains('sq-mercenary-target'), 'Locate resolves the current target position');
+assert(!boardEl.children[0].classList.contains('sq-mercenary-located'), 'Only the latest square is located');
+assert(boardEl.children[1].classList.contains('sq-mercenary-located'), 'Locate resolves the current target position');
 state.board[0][1] = null;
 locateClick();
-assert(!boardEl.children[1].classList.contains('sq-mercenary-target'), 'Missing targets clear the old highlight');
+assert(!boardEl.children[1].classList.contains('sq-mercenary-located'), 'Missing targets clear the old locator');
 assert.equal(locate.title, 'Target is no longer available for deployment');
 state.board[0][0] = target;
 locateClick();
@@ -322,5 +420,6 @@ state.multiplayer = false;
 api.renderMercenaryPanel();
 assert(overlay.classList.contains('hidden'));
 assert(!boardEl.children[0].classList.contains('sq-mercenary-target'), 'Closing deployment clears its highlight');
+assert(!friendlyArmy.classList.contains('mercenary-deployment-target'), 'Closing deployment clears the piece glow');
 assert.equal(timers.size, 0, 'Leaving multiplayer stops the auction UI clock');
 console.log('Mercenary controls, availability, invitation/bid UI, host clock, and planning-lock checks passed.');

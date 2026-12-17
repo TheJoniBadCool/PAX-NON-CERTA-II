@@ -29,6 +29,7 @@ const context = vm.createContext({
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, renderBoard, createUnit })`, context);
 const state = api.state;
+state.seaEnabled = false;
 state.boardSize = 16;
 state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
 const queen = api.createUnit(1, 'q', 'queen', 'Queen "<test>');

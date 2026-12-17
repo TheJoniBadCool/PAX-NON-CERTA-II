@@ -78,6 +78,33 @@ flush();
 assert(!observed.has(popup));
 assert(observed.has(mercenary));
 assert.equal(mercenary.style.top, '294px', 'Mercenary shop uses the same button-relative positioning');
+const deploymentPanel = {
+    style: {},
+    getBoundingClientRect: () => ({ width: 320, height: 200 })
+};
+mercenary.classList.contains = name => name === 'mercenary-deployment-overlay';
+mercenary.querySelector = selector => selector === '.mercenary-panel' ? deploymentPanel : null;
+toggle();
+flush();
+assert(!observed.has(mercenary), 'Switching to deployment stops observing the shop');
+assert(observed.has(deploymentPanel));
+assert.equal(deploymentPanel.style.left, '80px');
+assert.equal(deploymentPanel.style.top, '294px', 'Deployment opens below the mercenary button when it fits');
+anchorRect = { top: 560, bottom: 590, right: 150 };
+listeners.scroll();
+flush();
+assert.equal(deploymentPanel.style.left, '8px');
+assert.equal(deploymentPanel.style.top, '356px', 'Deployment opens above the button near the bottom');
+assert.equal(deploymentPanel.style.maxHeight, '548px');
+anchorRect = { top: -100, bottom: -60, right: 900 };
+listeners.scroll();
+flush();
+assert.equal(deploymentPanel.style.left, '472px');
+assert.equal(deploymentPanel.style.top, '8px', 'Deployment remains reachable when the anchor scrolls offscreen');
+mercenary.classList.contains = name => name === 'mercenary-auction-overlay';
+toggle();
+flush();
+assert(!observed.has(deploymentPanel), 'The centered auction does not retain deployment positioning');
 mercenary.classList.contains = name => name === 'hidden' || name === 'mercenary-shop-overlay';
 toggle();
 flush();
@@ -85,6 +112,7 @@ assert(!observed.has(mercenary), 'Closed popups stop being observed');
 
 const styles = fs.readFileSync('styles.css', 'utf8');
 assert.match(styles, /\.modal-overlay\.mercenary-shop-overlay\s*\{[^}]*position:\s*fixed;/);
+assert.match(styles, /\.mercenary-deployment-overlay \.mercenary-panel\s*\{[^}]*position:\s*fixed;/);
 assert.match(styles, /\.resource-purchase-options\s*\{[^}]*position:\s*fixed;/);
 assert.match(styles, /body:has\([^}]*resource-purchases\[open\][^}]*padding-bottom:\s*min\(24rem, 60vh\)/);
 const purchaseOptionsZIndex = Number(styles.match(/\.resource-purchase-options\s*\{[^}]*z-index:\s*(\d+)/)[1]);

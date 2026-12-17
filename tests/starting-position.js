@@ -63,6 +63,9 @@ const api = vm.runInContext(`({
     initializeCapitals, getProvinceOwners, getStartingProvinceChoices, pickBotStartingProvince,
     normalizeSavedSetup, isValidSavedSetup
 })`, context);
+const resetState = api.state.reset.bind(api.state);
+api.state.reset = () => { resetState(); api.state.seaEnabled = false; };
+api.state.seaEnabled = false;
 const copy = value => JSON.parse(JSON.stringify(value));
 api.state.activePlayers = [true, true, true, true];
 api.state.provinceResources = Array(16).fill(null);

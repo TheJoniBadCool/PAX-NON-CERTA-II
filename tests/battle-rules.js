@@ -25,6 +25,8 @@ function close(actual, expected) {
 }
 function reset(round = 1) {
     state.reset();
+    state.seaEnabled = false;
+    state.boardSize = 16;
     state.round = round;
     state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
 }
@@ -249,17 +251,25 @@ data = api.getBattleCandidateData({ candidates: [enemy, larger] });
 close(data[0].probability, 0.01);
 close(data[1].probability, 0.99);
 for (const [ownCount, opponentCount, expectedBonus] of [
-    [1, 2, 0.10],
-    [2, 4, 0.15],
-    [1, 3, 1 - 1 / 3 - 0.40 + ((3 - 1 - 1) * 0.05)],
-    [1, 4, 0.45]
+    [3, 3, 0],
+    [3, 4, 0.05],
+    [4, 5, 0.05],
+    [8, 10, 0.10],
+    [1, 2, 0.30],
+    [2, 4, 0.35],
+    [1, 3, 1 - 1 / 3 - 0.25 + 2 * 0.05],
+    [1, 4, 0.65]
 ]) {
     const ownArmy = candidate(Array.from({ length: ownCount }, (_, i) => unit('p', `own-${ownCount}-${i}`)));
     const opposingArmy = candidate(Array.from({ length: opponentCount }, (_, i) =>
         api.createUnit(2, 'p', `opponent-${opponentCount}-${i}`)), 2);
     data = api.getBattleCandidateData({ candidates: [ownArmy, opposingArmy] });
+    close(data[0].sizeBonus, 0);
     close(data[1].sizeBonus, expectedBonus);
-    close(data[1].probability, 0.5 + expectedBonus);
+    close(data[1].probability, Math.min(0.99, 0.5 + expectedBonus));
+    const reversed = api.getBattleCandidateData({ candidates: [opposingArmy, ownArmy] });
+    close(reversed[0].sizeBonus, expectedBonus);
+    close(reversed[0].probability, data[1].probability);
 }
 const pawnAgainstElites = candidate([unit('p', 'counted-pawn')]);
 const eliteArmy = candidate([api.createUnit(2, 'b', 'zero-bishop'),
@@ -273,6 +283,14 @@ data = api.getBattleCandidateData({ candidates: [
 ] });
 close(data[0].probability, 0.50);
 close(data[1].probability, 0.50);
+data = api.getBattleCandidateData({ candidates: [
+    candidate([unit('q', 'larger-elite-queen'), unit('k', 'larger-elite-king')]),
+    candidate([api.createUnit(2, 'b', 'smaller-elite-bishop')], 2)
+] });
+close(data[0].sizeBonus, 0.30);
+close(data[0].winBonus, 0);
+close(data[0].probability, 0.80);
+close(data[1].sizeBonus, 0);
 const prisonerOnly = candidate([{ ...unit('k', 'captive-king'), prisonerOf: 1 }]);
 data = api.getBattleCandidateData({ candidates: [prisonerOnly, enemy] });
 close(data[0].probability, 0);
@@ -349,7 +367,7 @@ close(towerData[1].towerDefenderBonus, 1);
 const freshPawn = unit('p', 'fresh');
 data = api.getBattleCandidateData({ candidates: [candidate([routedPawn, freshPawn]), enemy] });
 close(data[0].routedPenalty, 0.1);
-close(data[0].rawWeight, 2 * 1.1 * 0.9);
+close(data[0].rawWeight, 2 * 1.3 * 0.9);
 close(api.casualtyChance(freshPawn, 0, true, false, [routedPawn, freshPawn]), 0.275);
 const split = api.getPieceContents(candidate([routedQueen]));
 assert.equal(api.getRoutedStacks(split[0]), 1, 'Splitting must preserve individual penalties');

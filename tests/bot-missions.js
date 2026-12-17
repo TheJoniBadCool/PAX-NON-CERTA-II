@@ -922,4 +922,36 @@ vm.runInContext(`{
 }`, context);
 assert.equal(vm.runInContext('gameState.missionPoints[0]', context), 2,
     'A bot waits for real river transitions and completes a mission with simulated movement');
+vm.runInContext(`{
+    setupBotMission(12);
+    gameState.horde = [true, false, false, false];
+    gameState.missionBatches[0].missions = [];
+    gameState.resources[0] = { food: 0, wood: 0, gold: 0 };
+    gameState.resourceProductionInterval = 1;
+    gameState.lastResourceProductionRound = 0;
+    gameState.immobilizedUntilRound = [0, 0, 0, 0];
+    gameState.retreating[0] = [{
+        player: 1, contents: [{ id: 'horde-king', player: 1, type: 'k' }]
+    }];
+    const site = [1, 3];
+    const siteProvince = getProvinceIndex(...site, gameState.boardSize);
+    gameState.provinceResources[siteProvince] = {
+        type: 'wood', row: site[0], column: site[1], productionChance: 100,
+        productionUpgraded: true
+    };
+    for (let round = 1; round <= 4; round++) {
+        gameState.round = round;
+        const order = BotPlayers.plan(getBotObservation(1)).find(entry => entry.pieceId === 'traveller');
+        if (order) {
+            const piece = gameState.board[order.from[0]][order.from[1]];
+            gameState.board[order.from[0]][order.from[1]] = null;
+            gameState.board[order.to[0]][order.to[1]] = piece;
+        }
+        resolveResourceProduction(round, () => 0);
+    }
+}`, context);
+assert(vm.runInContext('gameState.resources[0].wood', context) >= 2,
+    'A Horde bot reaches a site and stores actual upgraded raid production on its retreating King');
+assert.equal(vm.runInContext('gameState.board[1][3]?.id', context), 'traveller',
+    'The Horde keeps its raider on the site across production rounds');
 console.log('Bot mission progress checks passed.');

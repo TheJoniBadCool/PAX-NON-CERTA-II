@@ -500,12 +500,11 @@
         </div>
     </div>
 
-    <div id="resource-trade-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="false" aria-labelledby="resource-trade-title">
+    <div id="resource-trade-modal" class="modal-overlay resource-trade-overlay hidden" role="dialog" aria-modal="false" aria-label="Resource exchange">
         <form id="resource-trade-form" class="modal-card resource-trade-card">
-            <h2 id="resource-trade-title">Resource exchange</h2>
             <input id="resource-trade-target" type="hidden">
             <table class="resource-trade-table">
-                <thead><tr><th scope="col">Resource</th><th scope="col">You give</th><th scope="col">They give</th></tr></thead>
+                <thead><tr><th scope="col">Resource</th><th scope="col"><span class="pending-trade-arrow pending-trade-arrow-give" aria-hidden="true">↓</span> You give</th><th scope="col"><span class="pending-trade-arrow pending-trade-arrow-receive" aria-hidden="true">↑</span> They give</th></tr></thead>
                 <tbody id="resource-trade-amounts"></tbody>
             </table>
             <p id="resource-trade-error" role="alert"></p>
@@ -578,10 +577,24 @@
                                 <option value="24">24 × 24</option>
                                 <option value="28">28 × 28</option>
                                 <option value="32">32 × 32</option>
+                                <option value="36">36 × 36</option>
                             </select>
                         </label>
                     </div>
                     <label><input id="mp-rivers" type="checkbox"> Generate rivers</label>
+                    <label class="mp-field" for="mp-map-shape">Mainland style
+                        <select id="mp-map-shape">
+                            <option value="square" selected>Square (default)</option>
+                            <option value="irregular-mainland">Irregular mainland</option>
+                        </select>
+                    </label>
+                    <label><input id="mp-sea-enabled" type="checkbox" checked> Sea (outside the land map)</label>
+                    <label class="mp-field" for="mp-sea-shape">Coastline
+                        <select id="mp-sea-shape">
+                            <option value="island" selected>Island (all sides)</option>
+                            <option value="peninsula">Peninsula (north and east)</option>
+                        </select>
+                    </label>
                     <label class="mp-field" for="mp-fog-sight">Fog of war sight
                         <select id="mp-fog-sight">
                             <option value="small" selected>Small (default)</option>
@@ -727,6 +740,21 @@
                         Generate a map, or start painting a blank sandbox map.
                     </div>
                 </div>
+                <div class="custom-sea-settings">
+                    <label class="mp-field" for="custom-map-shape">Mainland style
+                        <select id="custom-map-shape">
+                            <option value="square" selected>Square (default)</option>
+                            <option value="irregular-mainland">Irregular mainland</option>
+                        </select>
+                    </label>
+                    <label><input id="custom-sea-enabled" type="checkbox" checked> Sea</label>
+                    <label class="mp-field" for="custom-sea-shape">Coastline
+                        <select id="custom-sea-shape">
+                            <option value="island" selected>Island (all sides)</option>
+                            <option value="peninsula">Peninsula (north and east)</option>
+                        </select>
+                    </label>
+                </div>
                 <div id="custom-player-list" class="custom-player-list"></div>
                 <div class="custom-editor-tools">
                     <label class="mp-field" for="custom-edit-tool">Editor tool
@@ -761,7 +789,7 @@
                         <input id="custom-resource-chance" type="number" min="0" max="100" step="any" value="25">
                     </label>
                 </div>
-                <div class="mp-status">Sandbox: any army composition, terrain, or resource layout, including mountains. With the piece tool selected, click a resource icon to copy its type and chance. Use the resource tool to update it. Multiple resource types may share a square. Erase then repaint to move resources.</div>
+                <div class="mp-status">Sandbox: any army composition, terrain, or resource layout, including mountains. Sea territories are read-only: starting pieces, terrain painting, and resources can only be placed on land. With the piece tool selected, click a resource icon to copy its type and chance. Use the resource tool to update it. Multiple resource types may share a square. Erase then repaint to move resources.</div>
                 <div class="custom-piece-list">
                     <button class="custom-piece-option selected" data-piece-type="p">Pawn</button>
                     <button class="custom-piece-option" data-piece-type="r">Tower</button>

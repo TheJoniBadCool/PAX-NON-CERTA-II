@@ -19,6 +19,9 @@ const api = vm.runInContext(`const gameState = new GameState();
        renderResourcePurchaseOptions, renderRequirements, renderPurchaseControl, getPurchaseConditions,
        costs: RESOURCE_PURCHASE_COSTS })`, context);
 const { state } = api;
+const resetState = state.reset.bind(state);
+state.reset = () => { resetState(); state.seaEnabled = false; };
+state.seaEnabled = false;
 assert.deepEqual({ ...api.costs['pawn-spear'] }, { food: 2, gold: 1, stone: 1 });
 assert.deepEqual({ ...api.costs['pawn-sword'] }, { food: 2, gold: 1, metal: 1 });
 assert.deepEqual({ ...api.costs['pawn-archer'] }, { food: 2, gold: 1, wood: 1 });
@@ -214,7 +217,7 @@ state.round = 7;
 assert(api.purchaseResourceAction(1, 'lucky', 'military'));
 assert.deepEqual({ ...state.resources[0] }, {
     ...resourcesBeforeLucky,
-    gold: resourcesBeforeLucky.gold - 2,
+    gold: resourcesBeforeLucky.gold - 1,
     horse: resourcesBeforeLucky.horse - 1,
     metal: resourcesBeforeLucky.metal - 1
 });

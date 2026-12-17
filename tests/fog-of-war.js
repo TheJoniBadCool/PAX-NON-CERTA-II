@@ -38,6 +38,7 @@ const piece = (player, ...types) => ({
 });
 function reset(size = 16) {
     state.reset();
+    state.seaEnabled = false;
     state.boardSize = size;
     state.mapSeed = 'fog-voronoi';
     state.fogSight = 'medium';

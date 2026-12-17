@@ -60,7 +60,7 @@ elements.get('piece-tooltip').parentElement = elements.get('board').parentElemen
 const api = vm.runInContext(`({
     state: gameState, createUnit, getBattleCandidateData, casualtyChance,
     resolveCandidateCasualties, getValidMovesForPiece, canMoveWholePiece, canMoveHeldUnit,
-    beginCaptureChoices, decideCapture, managePrisoner, processRetreatsAtRoundStart,
+    beginCaptureChoices, addRebelCaptives, decideCapture, managePrisoner, processRetreatsAtRoundStart,
     rejectPrisonerMoveConflicts, applySiegeRoundProgress, processCollisionGroup,
     processSallyBattle, getUnitDisplayClass, prisonerChain, isValidSallyOutPlan, updateObjectiveScores,
     showPieceTooltip, resolvePrisonerPlans, validatePrisonerPlans, resolveAllMoves, getAllPlannedMoves,
@@ -79,6 +79,7 @@ assert.equal(api.getCombatContents(piece(0, [rebelCaptive])).length, 0,
     'Rebel-held prisoners cannot fight');
 function reset() {
     state.reset();
+    state.seaEnabled = false;
     state.boardSize = 16;
     state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
     logs.length = 0;
@@ -99,6 +100,43 @@ async function fight(candidates, target = [8, 8], sally = false) {
     return { result };
 }
 async function run() {
+    reset();
+    state.phase = 'RESOLVING';
+    state.board[8][8] = [
+        piece(1, [unit(1, 'n', 'interception-winner')], 'interception-winner'),
+        piece(2, [unit(2, 'n', 'remaining-enemy')], 'remaining-enemy')
+    ];
+    const rescued = captive(1, 2, 'p', 'rescued-during-interception');
+    const captured = unit(2, 'n', 'captured-during-interception');
+    state.multiplayer = true;
+    let botDecisions = 0;
+    context.Multiplayer.decideBotCaptures = () => {
+        botDecisions++;
+        keepAll();
+    };
+    api.beginCaptureChoices(1, [rescued, captured], [8, 8], null, true);
+    assert.equal(botDecisions, 1, 'The bot decides captures immediately on a contested interception destination');
+    assert.equal(state.pendingCapture, null);
+    const winnerContents = state.board[8][8].find(army => army.player === 1).contents;
+    assert.equal(winnerContents.find(entry => entry.id === rescued.id).prisonerOf, undefined);
+    assert.equal(winnerContents.find(entry => entry.id === captured.id).prisonerOf, 1);
+    assert(state.board[8][8].some(army => army.player === 2), 'The remaining enemy is not removed prematurely');
+    delete context.Multiplayer.decideBotCaptures;
+
+    reset();
+    state.phase = 'RESOLVING';
+    state.board[8][8] = piece(2, [unit(2, 'n', 'enemy-at-normal-destination')]);
+    api.beginCaptureChoices(1, [unit(2, 'n', 'ordinary-captive')], [8, 8]);
+    assert.throws(() => keepAll(), /Capture destination contains an enemy/,
+        'Ordinary captures still reject enemy-occupied destinations');
+
+    reset();
+    state.phase = 'RESOLVING';
+    state.board[8][8] = piece(2, [unit(2, 'n', 'enemy-at-rebel-destination')]);
+    api.addRebelCaptives([unit(1, 'n', 'rebel-captive')], [8, 8], true);
+    assert.equal(state.board[8][8].find(army => army.player === 0).contents[0].prisonerOf, 0,
+        'Rebel interception winners can also capture on contested destinations');
+
     reset();
     const bankCaptive = captive(2, 1, 'p', 'bank-captive');
     bankCaptive.riverTransit = { phase: 'embarking', boatId: 'boat', readyRound: 2, destination: [8, 9] };

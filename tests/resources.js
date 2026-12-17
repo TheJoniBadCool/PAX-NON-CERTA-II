@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 function element() {
     const node = {
-        children: [], className: '', title: '', innerText: '', html: '', value: '',
+        children: [], dataset: {}, className: '', title: '', innerText: '', html: '', value: '',
         style: { setProperty() {} },
         offsetWidth: 240, offsetHeight: 120, clientWidth: 600, clientHeight: 600, clientLeft: 0, clientTop: 0,
         getBoundingClientRect() { return { left: 100, right: 120, top: 200, bottom: 220 }; },
@@ -101,6 +101,9 @@ const api = vm.runInContext(`const gameState = new GameState();
        bindBoardInteractions,
        types: RESOURCE_TYPES, modes: RESOURCE_MODES })`, context);
 const { state } = api;
+const resetState = state.reset.bind(state);
+state.reset = () => { resetState(); state.seaEnabled = false; };
+state.seaEnabled = false;
 assert.equal(state.boardSize, 12);
 assert.equal(state.fogSight, 'small');
 assert.equal(state.resourceMode, '16');
@@ -772,7 +775,7 @@ for (const [action, stock] of [
     ['armour', { food: 1, metal: 2, wood: 2, gold: 1 }],
     ['castle', { stone: 3, food: 1, wood: 2, gold: 1 }],
     ['resource', { stone: 2, wood: 2, food: 2, gold: 1 }],
-    ['lucky', { gold: 2, horse: 1, metal: 1 }]
+    ['lucky', { gold: 1, horse: 1, metal: 1 }]
 ]) {
     shopCapital.contents[0].resourceStockpile = stock;
     api.refreshResourceTotals();
@@ -796,7 +799,7 @@ state.board[0][4] = shopNeighbour;
 api.refreshResourceTotals();
 api.updatePlayerCards();
 assert(shop.classList.contains('shopping-available'), 'An eligible Castle enables recruitment');
-shopCapital.contents[0].resourceStockpile = { gold: 2, horse: 1, metal: 1 };
+shopCapital.contents[0].resourceStockpile = { gold: 1, horse: 1, metal: 1 };
 api.refreshResourceTotals();
 state.multiplayer = true;
 state.committed[0] = true;

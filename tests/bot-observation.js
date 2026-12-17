@@ -17,9 +17,11 @@ vm.runInContext(`
         biomes: Array.from({ length: 12 }, () => Array(12).fill('plains')),
         hillHeld: Array.from({ length: 12 }, () => Array(12).fill(null)),
         activePlayers: [true, true, false, false],
+        horde: [true, false, false, false],
         eliminated: [false, false, true, true],
         diplomacy: [{ players: [0, 1], status: 'war', requestedBy: null }],
-        provinceResources: [{ type: 'food', row: 0, column: 1 }, ...Array(15).fill(null)],
+        provinceResources: [{ type: 'food', row: 0, column: 1,
+            productionChance: 50, productionUpgraded: true }, ...Array(15).fill(null)],
         provinceRecruitmentUsed: Array(16).fill(false),
         provinceFood: Array(16).fill(null), provinceFoodOwners: Array(16).fill(null),
         scores: [1, 2, 0, 0],
@@ -77,6 +79,9 @@ vm.runInContext(`
 
 const observe = vm.runInContext('getBotObservation', context);
 const observation = observe(1);
+assert.equal(observation.horde, true, 'A bot observes its own Horde status');
+assert.equal(observation.resourceSites[0].productionChance, 50);
+assert.equal(observation.resourceSites[0].productionUpgraded, true);
 assert.equal(observation.resourceProductionInterval, 4,
     'The public resource-production schedule is available to the bot');
 assert.equal(observation.victoryPoints, 24,

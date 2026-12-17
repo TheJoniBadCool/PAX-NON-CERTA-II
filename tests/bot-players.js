@@ -37,6 +37,112 @@ function fixture() {
 }
 {
     const state = fixture();
+    state.horde = true;
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'horde-horse', player: 1, type: 'n',
+        contents: [{ id: 'horse', player: 1, type: 'n' }] }];
+    state.retreating = [{ contents: [{ id: 'king', player: 1, type: 'k' }] }];
+    state.resources[0] = { food: 0, wood: 0, gold: 0 };
+    state.resourceSites = [
+        { type: 'food', province: 5, square: [4, 5], productionChance: 0 },
+        { type: 'wood', province: 6, square: [4, 6], productionChance: 100 }
+    ];
+    const target = () => bots.plan(state).goalAssignments.find(entry => entry.unitId === 'horse');
+    assert.equal(target()?.square.join(':'), '4:6',
+        'A Horde seeks productive siege supplies instead of a zero-chance site');
+    state.resourceSites[0].productionChance = 100;
+    assert.equal(target()?.square.join(':'), '4:5',
+        'Equal-yield Horde raid goals prefer the shorter route');
+    state.resourceSites[1].productionUpgraded = true;
+    assert.equal(target()?.square.join(':'), '4:6',
+        'A Horde values doubled raid output over a nearby ordinary site');
+    state.resourceSites[1].productionUpgraded = false;
+    state.resources[0].food = 5;
+    assert.equal(target()?.square.join(':'), '4:6',
+        'A Horde prioritizes the missing siege resource over a surplus');
+    state.provinceOwners[6] = 2;
+    state.diplomacy[0].status = 'allied';
+    assert.equal(target()?.square.join(':'), '4:5',
+        'A Horde does not raid an allied province');
+    state.diplomacy[0].status = 'war';
+    state.retreating = [];
+    assert(!target(), 'A Horde without a free King or Queen does not seek worthless raid production');
+    state.retreating = [{ contents: [{ id: 'king', player: 1, type: 'k', prisonerOf: 2 }] }];
+    assert(!target(), 'A captured royal cannot store raid production');
+    state.retreating[0].contents[0].prisonerOf = null;
+    state.horde = false;
+    state.resources[0].food = 0;
+    state.resourceSites[0].productionChance = 0;
+    assert.equal(target()?.square.join(':'), '4:5',
+        'The Horde-specific resource priorities stop after a Tower is regained');
+}
+{
+    const state = fixture();
+    state.horde = true;
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'horde-pawn', player: 1, type: 'p',
+        contents: [{ id: 'pawn', player: 1, type: 'p' }] }];
+    state.retreating = [{ contents: [{ id: 'queen', player: 1, type: 'q' }] }];
+    state.resourceSites = [{ type: 'wood', province: 5, square: [4, 4], productionChance: 100 }];
+    state.resources[0] = { food: 1, wood: 1 };
+    state.board[4][5] = [{ id: 'recovery-castle', player: 2, type: 'r',
+        contents: [{ id: 'recovery-tower', player: 2, type: 'r',
+            castleId: 'recovery-castle', gate: [0, -1] }] }];
+    assert(bots.plan(state).some(order => order.pieceId === 'horde-pawn' &&
+        order.to.join(':') === '4:5'), 'A Horde can leave a raid to recover an affordable Tower');
+    state.resources[0].wood = 0;
+    assert(!bots.plan(state).some(order => order.pieceId === 'horde-pawn'),
+        'A Horde does not leave a productive raid for an unaffordable siege');
+    state.resources[0].wood = 1;
+    state.missions.missions = [{ kind: 'no-siege-castle', status: 'active', square: [4, 5] }];
+    assert(!bots.plan(state).some(order => order.pieceId === 'horde-pawn'),
+        'Tower recovery respects no-siege missions');
+    state.missions.missions = [];
+    state.board[4][5][0].contents.push(...Array.from({ length: 20 }, (_, index) =>
+        ({ id: `defender-${index}`, player: 2, type: 'p' })));
+    assert(!bots.plan(state).some(order => order.pieceId === 'horde-pawn'),
+        'A Horde does not abandon a raid to besiege a visibly overwhelming garrison');
+}
+{
+    const state = fixture();
+    state.horde = true;
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'horde-pawn', player: 1, type: 'p',
+        contents: [{ id: 'pawn', player: 1, type: 'p' }] }];
+    state.board[4][6] = [{ id: 'castle', player: 2, type: 'r',
+        contents: [{ id: 'tower', player: 2, type: 'r', gate: [0, -1] }] }];
+    state.retreating = [{ contents: [{ id: 'king', player: 1, type: 'k' }] }];
+    state.resources[0] = { food: 0, wood: 0 };
+    state.resourceProductionInterval = 4;
+    state.resourceSites = [{ type: 'wood', province: 5, square: [6, 4], productionChance: 100 }];
+    assert.equal(bots.plan(state).goalAssignments.find(entry => entry.unitId === 'pawn')
+        ?.square.join(':'), '6:4',
+    'A Horde gathers missing siege supplies instead of marching toward an unaffordable Tower');
+}
+{
+    const state = fixture();
+    state.horde = true;
+    state.board[1][1] = [];
+    state.board[1][5] = [];
+    state.board[4][4] = [{ id: 'horde-raider', player: 1, type: 'n',
+        contents: [{ id: 'horse', player: 1, type: 'n' },
+            { id: 'escort', player: 1, type: 'n' }] }];
+    state.board[4][5] = [{ id: 'mission-target', player: 2, type: 'p', inspectable: true,
+        contents: [{ id: 'enemy', player: 2, type: 'p' }] }];
+    state.retreating = [{ contents: [{ id: 'king', player: 1, type: 'k' }] }];
+    state.resourceSites = [{ type: 'wood', province: 5, square: [4, 4], productionChance: 100 }];
+    state.resources[0].wood = 0;
+    state.missions = { expiresRound: 1, missions: [
+        { kind: 'attack-player', status: 'active', targetPlayer: 2, points: 6 }
+    ] };
+    assert(bots.plan(state).some(order => order.pieceId === 'horde-raider' &&
+        order.to.join(':') === '4:5'), 'An urgent achievable mission can displace a Horde raid');
+}
+{
+    const state = fixture();
     state.activePlayers = [true, true, true, false];
     state.eliminated = [false, false, false, true];
     state.board[1][2] = [{ id: 'enemy-stack', player: 2, type: 'p',
@@ -1060,9 +1166,11 @@ const view = fixture();
         'getTerritoryNeighbors(5, 5, getTerritoryMap(12, undefined, "legacy", "same"))',
         context), square => Array.from(square))[0];
     state.board[source[0]][source[1]] = [{ id: 'uncertain-hunter', player: 1, type: 'p',
-        contents: [{ id: 'hunter-1', type: 'p' }, { id: 'hunter-2', type: 'p' }] }];
+        contents: [{ id: 'hunter-1', type: 'p' }, { id: 'hunter-2', type: 'p' },
+            { id: 'hunter-3', type: 'p' }] }];
     const defender = { id: 'uncertain-defender', player: 2, type: 'p',
-        inspectable: true, contents: [{ id: 'defender-unit', type: 'p' }] };
+        inspectable: true, contents: [{ id: 'defender-unit', type: 'p' },
+            { id: 'defender-escort', type: 'p' }] };
     state.board[target[0]][target[1]] = [defender];
     state.missions.missions = [{ kind: 'attack-player', status: 'active', targetPlayer: 2 }];
     assert(bots.plan(state).some(order => order.pieceId === 'uncertain-hunter'),
@@ -1217,7 +1325,7 @@ const view = fixture();
         .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const first = neighbors[0], second = neighbors[neighbors.length - 1];
     state.board[origin[0]][origin[1]] = [{ id: 'attacker', player: 1, type: 'p',
-        contents: Array.from({ length: 5 }, (_, i) => ({ id: `attacker-${i}`, type: 'p' })) }];
+        contents: Array.from({ length: 4 }, (_, i) => ({ id: `attacker-${i}`, type: 'p' })) }];
     state.board[first[0]][first[1]] = [{ id: 'strong-target', player: 2, type: 'p',
         contents: [{ id: 'strong-1', type: 'p' }, { id: 'strong-2', type: 'p' }] }];
     state.board[second[0]][second[1]] = [{ id: 'weak-target', player: 2, type: 'p',
@@ -2727,10 +2835,10 @@ for (const kind of ['attack-unit', 'kill-unit', 'capture-unit', 'kill-royal',
         'Bots avoid an equal-sized but better-equipped visible defender');
     state.board[5][5][0].contents.push({ id: 'escort', type: 'p' });
     assert(!bots.plan(state).some(order => order.pieceId === 'attacker'),
-        'A +10% size bonus does not overcome the defender\'s +30% equipment bonus');
+        'A +30% size bonus only cancels the defender\'s +30% equipment bonus');
     state.board[5][5][0].contents.push({ id: 'second-escort', type: 'p' });
-    assert(!bots.plan(state).some(order => order.pieceId === 'attacker'),
-        'A +32% size bonus is insufficient to pass the bot attack threshold');
+    assert(bots.plan(state).some(order => order.pieceId === 'attacker' && order.to[1] === 6),
+        'A +52% size bonus overcomes the equipment bonus and passes the bot attack threshold');
     state.board[5][5][0].contents.push({ id: 'third-escort', type: 'p' });
     assert(bots.plan(state).some(order => order.pieceId === 'attacker' && order.to[1] === 6),
         'Bots engage when the actual battle calculation favors their larger army');

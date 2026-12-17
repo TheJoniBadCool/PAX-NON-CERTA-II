@@ -579,9 +579,21 @@
         }
         .resource-trade-card h2 { font-size: 0.95rem; }
         .resource-trade-table { border-spacing: 0; text-align: left; font-size: 0.8rem; }
-        .resource-trade-table th, .resource-trade-table td { padding: 0.2rem 0.3rem; }
+        .resource-trade-table th, .resource-trade-table td { padding: 0.2rem 0.15rem; }
         .resource-trade-amount { display: flex; align-items: center; white-space: nowrap; gap: 0.15rem; }
-        .resource-trade-table input { width: 4.2rem; min-width: 0; }
+        .resource-trade-table input {
+            width: 2rem;
+            min-width: 0;
+            height: 1.8rem;
+            box-sizing: border-box;
+            font: inherit;
+            text-align: center;
+            appearance: textfield;
+            -moz-appearance: textfield;
+        }
+        .resource-trade-input::-webkit-inner-spin-button,
+        .resource-trade-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        .resource-trade-step { min-width: 1.5rem; flex-shrink: 0; }
         .resource-trade-amount.insufficient { color: #f87171; }
         .resource-trade-amount.insufficient input { color: #b91c1c; border-color: #ef4444; }
         #resource-trade-error:empty { display: none; }
@@ -770,6 +782,16 @@
             min-width: 0;
             overflow-wrap: anywhere;
         }
+        .pending-trade-separator {
+            color: var(--text-muted);
+            font-weight: 700;
+        }
+        .pending-trade-arrow {
+            font-size: 1rem;
+            font-weight: 900;
+        }
+        .pending-trade-arrow-receive { color: #22c55e; }
+        .pending-trade-arrow-give { color: #ef4444; }
         .pending-trade-row .diplomacy-button {
             flex-shrink: 0;
         }
@@ -1199,12 +1221,17 @@
         .territory-board > .sq-planned-from { box-shadow: inset 0 0 0 100vmax #f59e0b44; }
         .territory-board > .sq-mission-target,
         .territory-board > .sq-mercenary-target { box-shadow: inset 0 0 0 100vmax #facc1566; }
+        .territory-board > .sq-mercenary-located { box-shadow: inset 0 0 0 100vmax #fb923c99; }
+        .territory-board > .sq-mercenary-target { cursor: pointer; }
         .territory-board > .sq-lucky-target { box-shadow: inset 0 0 0 100vmax #38bdf866; }
         .territory-board > .square.sq-player-highlight {
             background-image: linear-gradient(#facc1566, #facc1566), radial-gradient(ellipse at 30% 20%, #ffffff12, #00000018);
         }
         .territory-board .territory-army.player-piece-highlight {
             filter: drop-shadow(0 0 4px #facc15) drop-shadow(0 0 3px #facc15);
+        }
+        .territory-board .territory-army.mercenary-deployment-target {
+            filter: drop-shadow(0 0 5px #facc15) drop-shadow(0 0 4px #facc15);
         }
         .territory-board .shared-army > .territory-army > .piece-svg { pointer-events: visiblePainted; }
         .territory-board > .square > .piece-svg,
@@ -1350,6 +1377,14 @@
             bottom: auto;
             padding: 0;
             font-size: calc(var(--unit-font) * .18);
+        }
+        .territory-board .mercenary-board-badge {
+            box-sizing: border-box;
+            width: calc(var(--unit-font) * .24);
+            height: calc(var(--unit-font) * .24);
+            border-width: calc(var(--unit-font) * .02);
+            font-size: calc(var(--unit-font) * .16);
+            line-height: 1;
         }
         .territory-board .prisoner-board-badge svg {
             width: calc(var(--unit-font) * .25);
@@ -1691,6 +1726,15 @@
         .modal-card.mercenary-panel { width: min(460px, 100%); max-height: 85vh; overflow-y: auto; }
         .modal-overlay.mercenary-auction-overlay { align-items: center; justify-content: center; }
         .mercenary-auction-overlay .mercenary-panel { width: min(320px, 100%); box-sizing: border-box; }
+        .modal-overlay.mercenary-deployment-overlay { pointer-events: none; background: transparent; }
+        .mercenary-deployment-overlay .mercenary-panel {
+            position: fixed;
+            pointer-events: auto;
+            top: 16px;
+            right: 16px;
+            box-sizing: border-box;
+            width: min(460px, calc(100vw - 16px));
+        }
         .mercenary-auction-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
         .mercenary-auction-row strong, .mercenary-auction-player { display: inline-flex; align-items: center; gap: .35rem; }
         .mercenary-auction-clock, .mercenary-auction-status { text-align: center; }
@@ -1845,6 +1889,18 @@
         }
         .square.biome-river {
             background-color: #287ca4;
+        }
+        .square.biome-sea {
+            background-color: #17658d;
+        }
+        .custom-setup-square.biome-sea {
+            cursor: not-allowed;
+        }
+        .custom-sea-settings {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.75rem;
         }
 
         .sq-selected {

@@ -57,6 +57,9 @@ const api = vm.runInContext(`const gameState = new GameState();
        processRetreatsAtRoundStart, renderLuckyCards, renderPlayerIntel, renderBattleLuckyCards, getLuckyCardTypes,
        LUCKY_CARD_TYPES, LUCKY_CARD_CATEGORIES, canPurchaseResourceAction, PLAYERS, REBEL_PLAYER_ID })`, context);
 const { state } = api;
+const resetState = state.reset.bind(state);
+state.reset = () => { resetState(); state.seaEnabled = false; };
+state.seaEnabled = false;
 state.boardSize = 12;
 state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
 state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
@@ -85,9 +88,9 @@ assert.deepEqual([...allCategorized].sort(), Object.keys(api.LUCKY_CARD_TYPES).s
 assert.deepEqual(JSON.parse(JSON.stringify(Object.fromEntries(
     Object.entries(api.LUCKY_CARD_CATEGORIES).map(([key, category]) => [key, category.cost])
 ))), {
-    military: { gold: 2, metal: 1, horse: 1 },
-    intrigue: { gold: 3, food: 1 },
-    resources: { gold: 2, wood: 1, stone: 1 }
+    military: { gold: 1, metal: 1, horse: 1 },
+    intrigue: { gold: 1, food: 2 },
+    resources: { gold: 1, wood: 1, stone: 1 }
 });
 for (const [category, config] of Object.entries(api.LUCKY_CARD_CATEGORIES)) {
     const pool = Array.from(api.getLuckyCardTypes(category));
@@ -99,7 +102,7 @@ for (const [category, config] of Object.entries(api.LUCKY_CARD_CATEGORIES)) {
         assert.equal(api.purchaseResourceAction(1, 'lucky', category), false);
     }
     for (const [index, type] of pool.entries()) {
-        owner.contents[0].resourceStockpile = { gold: 10, wood: 10, food: 10, horse: 10, metal: 10, stone: 10 };
+        owner.contents[0].resourceStockpile = { ...config.cost };
         api.refreshResourceTotals();
         const before = { ...state.resources[0] };
         math.random = () => (index + 0.001) / pool.length;
@@ -134,7 +137,7 @@ math.random = () => 0.999999;
 assert.deepEqual(Array.from(state.luckyCards[0], card => card.type),
     ['steal', 'immobilize', 'immobilize', 'burglar']);
 assert.equal(new Set(state.luckyCards[0].map(card => card.id)).size, 4);
-assert.equal(state.resources[0].gold, 2, 'Every card costs resources, including duplicate draws');
+assert.equal(state.resources[0].gold, 6, 'Every card costs resources, including duplicate draws');
 const [taxes, stop, secondStop, burglar] = state.luckyCards[0];
 state.round = 11;
 assert.equal(state.luckyCards[0].length, 4, 'Cards have no expiration');
@@ -149,7 +152,7 @@ assert(api.useLuckyCard(1, taxes.id, 'gold'), 'Committed players must unlock');
 state.committed[0] = false;
 assert.equal(api.useLuckyCard(1, taxes.id, 'gold'), null);
 assert.match(actions.at(-1), /used General Taxes/);
-assert.equal(state.resources[0].gold, 2 + 17 + 23 + 29 + 31);
+assert.equal(state.resources[0].gold, 6 + 17 + 23 + 29 + 31);
 assert.equal(enemy.contents[0].resourceStockpile.gold, 0);
 assert.equal(ally.contents[0].resourceStockpile.gold, 0, 'Allies are robbed too');
 assert.equal(retreatingQueen.resourceStockpile.gold, 0, 'Retreating resource stores are robbed');
@@ -179,7 +182,7 @@ for (const key of ['gold', 'wood', 'food', 'horse', 'metal', 'stone']) {
     assert.equal(otherPlayer.contents[0].resourceStockpile[key], key === 'gold' ? 0 : 10,
         `Resources Burglar leaves other players' ${key} untouched`);
 }
-assert.equal(state.resources[0].gold, 2 + 17 + 23 + 29 + 31);
+assert.equal(state.resources[0].gold, 6 + 17 + 23 + 29 + 31);
 assert.equal(state.resources[0].wood, 32, 'All stolen resources are transferred to the player');
 assert.equal(state.resources[0].food, 30);
 assert.equal(state.resources[0].horse, 28);

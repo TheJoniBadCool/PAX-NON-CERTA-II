@@ -44,6 +44,7 @@ for prefix in ("mp-",):
         "starting-province-count": "1",
         "province-distribution": "legacy",
         "province-size-variety": "same",
+        "sea-shape": "island",
     }.items():
         options = controls.selects[prefix + control]
         selected = [option for option in options if "selected" in option]
@@ -51,8 +52,9 @@ for prefix in ("mp-",):
     assert [option["value"] for option in controls.selects[prefix + "starting-province-count"]] == ["1", "2", "3", "4", "5", "6"]
     assert [option["value"] for option in controls.selects[prefix + "province-distribution"]] == ["legacy", "realistic"]
     assert [option["value"] for option in controls.selects[prefix + "province-size-variety"]] == ["same", "small", "medium", "large"]
+    assert [option["value"] for option in controls.selects[prefix + "sea-shape"]] == ["island", "peninsula"]
 
-    for control in ("show-resources-to-others", "planning-timer-enabled"):
+    for control in ("show-resources-to-others", "planning-timer-enabled", "sea-enabled"):
         assert "checked" in controls.inputs[prefix + control][0], (prefix, control)
     duration = controls.inputs[prefix + "planning-time"][0]
     assert duration["value"] == "40" and "disabled" not in duration
@@ -65,6 +67,8 @@ for prefix in ("mp-",):
     assert [item["value"] for item in progression if "checked" in item] == ["zero"]
 
 assert [item["value"] for item in controls.selects["mp-setup-mode"] if "selected" in item] == ["agreement"]
+assert "checked" in controls.inputs["custom-sea-enabled"][0]
+assert [item["value"] for item in controls.selects["custom-sea-shape"] if "selected" in item] == ["island"]
 assert "btn-random-seed" not in controls.buttons
 for button in ("btn-mp-random-seed", "btn-custom-random-seed"):
     assert controls.buttons[button]["type"] == "button"

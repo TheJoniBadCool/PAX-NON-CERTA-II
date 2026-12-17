@@ -426,6 +426,12 @@ async function finishResourceTradeChecks() {
     assert.equal(warningSummary.textContent, '⚠ 1 trade request to answer');
     assert.match(tradeList.innerHTML, /You receive: 4 Gold/);
     assert.match(tradeList.innerHTML, /You give: 3 Wood/);
+    assert.match(tradeList.innerHTML, /aria-label="You receive: 4 Gold"><span class="pending-trade-arrow pending-trade-arrow-receive" aria-hidden="true">↑<\/span>/);
+    assert.match(tradeList.innerHTML, /aria-label="You give: 3 Wood"><span class="pending-trade-arrow pending-trade-arrow-give" aria-hidden="true">↓<\/span>/);
+    assert(tradeList.innerHTML.indexOf('pending-trade-arrow-give') < tradeList.innerHTML.indexOf('pending-trade-arrow-receive'),
+        'You give appears to the left of you receive');
+    assert.match(tradeList.innerHTML, /class="diplomacy-ball"[^>]*><\/span><span class="pending-trade-separator" aria-hidden="true">\|<\/span>/,
+        'Trade rows separate the player circle from the trade icons');
     assert.match(tradeList.innerHTML, /data-trade-action="accept"[^>]*>✓/);
     assert.match(tradeList.innerHTML, /data-trade-action="decline"[^>]*>✕/);
     api.renderPlayerDiplomacy(0);

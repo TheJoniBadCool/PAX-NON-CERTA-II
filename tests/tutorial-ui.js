@@ -88,7 +88,7 @@ async function touchDragCoach(page, session, top) {
                         xp: entry.experienceBonus, armour: entry.armourBonus, terrain: entry.terrainBonus })));
                 const attacker = data.find(entry => entry.player === 1);
                 if (lessonName.includes('army size & royal support')) {
-                    assert(Math.abs(attacker.size - 0.1) < 1e-9);
+                    assert(Math.abs(attacker.size - 0.3) < 1e-9);
                     assert.equal(attacker.royal, 0.4);
                     assert.equal(attacker.probability, 0.99);
                 } else if (lessonName.includes('Battle bonuses:')) {

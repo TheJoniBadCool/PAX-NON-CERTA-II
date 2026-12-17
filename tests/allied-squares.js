@@ -124,6 +124,7 @@ function ally(a, b) {
 }
 function reset() {
     state.reset();
+    state.seaEnabled = false;
     state.boardSize = 12;
     state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
     state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
@@ -196,6 +197,77 @@ async function resolveTargetCollision(arrivalPlayers, stationaryPlayers = [], ro
 }
 
 async function run() {
+    vm.runInContext('var originalUpdatePlayerCards = updatePlayerCards; updatePlayerCards = () => {};', context);
+    for (const splitWinner of [false, true]) {
+        reset();
+        state.round = 1;
+        const interceptor = piece(1, splitWinner ? ['n', 'n'] : ['n']);
+        const splittingEnemy = piece(2, ['n', 'n', 'b']);
+        const [departing, , heldPrisoner] = splittingEnemy.contents;
+        Object.assign(heldPrisoner, { originalPlayer: 3, prisonerOf: 2 });
+        state.board[4][4] = interceptor;
+        state.board[4][5] = splittingEnemy;
+        const interceptorUnit = interceptor.contents[0];
+        order(interceptor, [4, 4], [4, 5], splitWinner ? {
+            pieceId: `${interceptor.id}::unmerge::${interceptorUnit.id}`,
+            sourcePieceId: interceptor.id, pieceType: interceptorUnit.type,
+            contents: [interceptorUnit], unitIds: [interceptorUnit.id], isUnmerge: true
+        } : {});
+        order(splittingEnemy, [4, 5], [4, 4], {
+            pieceId: `${splittingEnemy.id}::unmerge::${departing.id}`,
+            sourcePieceId: splittingEnemy.id, pieceType: departing.type,
+            contents: [departing, heldPrisoner], unitIds: [departing.id, heldPrisoner.id], isUnmerge: true
+        });
+        let rolledBattle = 0;
+        randomMath.random = () => {
+            if (battleCount && battleCount !== rolledBattle) {
+                rolledBattle = battleCount;
+                return battleCount === 1 ? 0 : 0.999999;
+            }
+            return 0.99;
+        };
+        await drive(api.resolveAllMoves());
+        assert.equal(battleCount, 2, 'The interception winner fights the enemy left at its destination');
+        assert.equal(api.getPieceAt(4, 5, 1), null, 'The defeated interception winner is removed');
+        assert.equal(api.getPieceAt(4, 5, 2).contents.find(unit => unit.id === heldPrisoner.id).prisonerOf, 2,
+            'The follow-on winner recaptures prisoners taken during the interception');
+        assert(collisionGroups.find(group => group.type === 'TARGET').candidates.some(candidate =>
+            candidate.units.includes(heldPrisoner.id)), 'The follow-on battle includes the captured prisoner');
+        if (splitWinner) assert.equal(api.getPieceAt(4, 4, 1).contents.length, 1,
+            'The interception winner’s original stack remains at its source');
+    }
+
+    reset();
+    const arrivingWinner = piece(1);
+    const arrivingLoser = piece(2, ['n', 'b']);
+    const movingOccupant = piece(3);
+    const otherDefender = piece(4);
+    const arrivingPrisoner = arrivingLoser.contents[1];
+    Object.assign(arrivingPrisoner, { originalPlayer: 4, prisonerOf: 2 });
+    state.board[4][4] = arrivingWinner;
+    state.board[3][5] = arrivingLoser;
+    state.board[4][5] = movingOccupant;
+    state.board[5][5] = otherDefender;
+    order(arrivingWinner, [4, 4], [4, 5]);
+    order(arrivingLoser, [3, 5], [4, 5]);
+    order(movingOccupant, [4, 5], [5, 5]);
+    let targetBattle = 0;
+    randomMath.random = () => {
+        if (battleCount && targetBattle !== battleCount) {
+            targetBattle = battleCount;
+            return 0;
+        }
+        return 0.99;
+    };
+    await drive(api.resolveAllMoves());
+    assert.equal(battleCount, 2, 'The outgoing occupant resolves its own battle after the arrivals');
+    assert.equal(api.getPieceAt(4, 5, 1).contents.find(unit => unit.id === arrivingPrisoner.id).prisonerOf, 1,
+        'Captures join the winner even while an outgoing enemy remains on the square');
+    assert.equal(api.getPieceAt(4, 5, 3), null, 'The outgoing enemy leaves during its own battle');
+
+    randomMath.random = () => 0.99;
+    vm.runInContext('updatePlayerCards = originalUpdatePlayerCards;', context);
+
     reset();
     const foodTower = piece(1, ['r']);
     foodTower.contents[0].gate = [1, 0];

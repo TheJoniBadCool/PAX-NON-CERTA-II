@@ -49,6 +49,7 @@ const context = vm.createContext({
         getMyIndex: () => 0,
         syncAlliedState() {},
         broadcastResolutionStart() {},
+        requestBattleProgress(stage, progressId, action) { action(); },
         advanceInterceptRound: async () => {},
         beginNextRound() {},
         getBadge: () => ({ text: '', ready: false })
@@ -93,6 +94,12 @@ const api = vm.runInContext(`({
     state: gameState, BotPlayers, getBotObservation, resolveAllMoves, createUnit,
     sanitizeBotPlan, decideCapture
 })`, context);
+
+const resetState = api.state.reset.bind(api.state);
+api.state.reset = () => {
+    resetState();
+    api.state.seaEnabled = false;
+};
 
 const resolveAllMoves = api.resolveAllMoves;
 api.resolveAllMoves = async () => {
@@ -2590,6 +2597,46 @@ async function run() {
             'Host-resolved border defense and removal earn consecutive keep-enemies-out progress');
         coverMissions(['keep-enemies-out']);
     }
+    state.reset();
+    Object.assign(state, {
+        boardSize: 12, seaEnabled: true, seaShape: 'peninsula', mapSeed: 'resolved-sea-bot',
+        provinceDistribution: 'legacy', provinceSizeVariety: 'same',
+        board: Array.from({ length: 12 }, () => Array(12).fill(null)),
+        biomes: Array.from({ length: 12 }, () => Array(12).fill('plains')),
+        activePlayers: [true, true, false, false], eliminated: [false, false, true, true],
+        multiplayer: true, phase: 'PLANNING', round: 2, turnIndex: 0,
+        diplomacy: [{ players: [0, 1], status: 'war', requestedBy: null }],
+        objectives: [[], [], [], []], missionBatches: [null, null, null, null]
+    });
+    const seaRoute = vm.runInContext(`(() => {
+        const map = getTerritoryMap();
+        gameState.seaBoard = Array(map.cells.length - 144).fill(null);
+        const from = [12, 0];
+        return { from, to: getTerritoryNeighbors(...from, map).find(next => next[0] === 12) };
+    })()`, context);
+    assert(seaRoute.to, 'Fixture includes adjacent peninsula water territories');
+    const seaRunner = {
+        id: 'sea-runner', player: 1, type: 'p',
+        contents: [api.createUnit(1, 'p', 'sea-runner-pawn')]
+    };
+    state.seaBoard[seaRoute.from[1]] = seaRunner;
+    state.missionBatches[0] = {
+        startRound: 2, expiresRound: 12, missions: [{
+            kind: 'hold-nearby', status: 'active', targetUnit: { id: 'sea-runner-pawn' },
+            square: seaRoute.to, required: 1, streak: 0, points: 2
+        }], completedMissions: [], completedThisCycle: 0, hadMissionsThisCycle: true
+    };
+    const seaProposal = api.BotPlayers.plan(api.getBotObservation(1));
+    assert(seaProposal.some(order => order.pieceId === seaRunner.id &&
+        order.to.join(':') === seaRoute.to.join(':')),
+    'A bot plans an even-round Pawn boat move on its own sea topology');
+    state.plans[0] = api.sanitizeBotPlan(0, seaProposal);
+    assert(state.plans[0], 'Host topology validation accepts the bot sea move');
+    await api.resolveAllMoves();
+    assert.equal(state.seaBoard[seaRoute.to[1]]?.id, seaRunner.id,
+        'Normal simultaneous resolution moves the boat between sea territories');
+    assert.equal(state.missionPoints[0], 2, 'Resolved sea movement earns the normal mission reward');
+
     const missionKinds = [...new Set([...fs.readFileSync('js/mission-rules.js', 'utf8')
         .matchAll(/case '([^']+)':/g)].map(match => match[1]))].sort();
     assert.deepEqual([...progressionCoverage].sort(), missionKinds,

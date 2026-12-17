@@ -11,7 +11,7 @@ chess rules.
 
 ### Game setup
 
-- At game start, the host chooses a 12x12 (default), 16x16, 20x20, 24x24, 28x28, or 32x32 board in the lobby.
+- At game start, the host chooses a 12x12 (default), 16x16, 20x20, 24x24, 28x28, 32x32, or 36x36 board in the lobby.
 - The page opens on the main menu; players create or join an online room.
 - At least two of four players must be selected.
 - With **Corner Position**, Red starts top-left, Blue top-right,
@@ -139,6 +139,11 @@ chess rules.
   each Lucky Card and favor vulnerable hostile provinces for sabotage while
   avoiding immediate rebellions that would invalidate their raid or castle
   capture targets.
+  Horde bots favor non-allied raids based on shortages and expected production,
+  especially missing Food and Wood for sieges. A free King or Queen, including
+  one in retreat, is needed to store ordinary raid income. They can abandon
+  raids for better sites, urgent missions, or affordable Tower recovery, subject
+  to normal movement and combat restrictions.
   These are conservative heuristics, not guarantees of survival or mission
   completion.
 
@@ -314,6 +319,8 @@ chess rules.
   the same icon to view or cancel a pending proposal.
   In a separate panel below the clock, a compact list shows the sender, resources received
   and given, and accept/decline controls for each incoming exchange.
+  Bold green upward arrows mark resources you receive; bold red downward arrows
+  mark resources you give.
   All outstanding alliance and exchange requests must be answered before
   resolution. Online timer expiry declines unanswered exchanges; skipping
   disconnected players declines exchanges involving them.
@@ -335,6 +342,35 @@ chess rules.
 
 ### Terrain
 
+- Mainland style defaults to Square. The optional irregular mainland converts seeded
+  in-grid Voronoi cells to sea along a rounded coastline with deep bays,
+  keeps land connected, and repartitions the
+  remaining land into 16 connected provinces. Sea cells are unowned and cannot
+  hold starting pieces, castles, or resources; existing boat rules apply.
+  Custom maps, previews, snapshots, and bots retain the shape, while missing
+  metadata defaults to Square. Original corner cells can be sea; corner-start
+  province IDs follow the mainland territories nearest those corners.
+- Sea is enabled by default for new games. Island surrounds all four sides;
+  Peninsula covers north and east. Exactly two navigable territory layers are
+  added outside the NxN board. Sea has no owner, province,
+  castle, or resource; province lookup returns -1.
+- Coast edges are grouped in pairs. Typical sea areas are about 2 land-cell
+  areas on 12/16 boards, 3 on 20/24, and 3.5 on 28/32. Regression tests allow
+  a 40% tolerance in the non-corner mean and 1.7–2.2 coastal land neighbors
+  per inner territory. Odd final groups and diagonal corner/endcap polygons
+  may differ. Every sea territory is exactly one or two shared-edge steps
+  from land; the outer layer never directly touches land.
+- Sea uses the river boat rules: embark/disembark waits, boat movement and
+  splitting/merging restrictions, equal fighting-side water battle odds, and
+  unchanged casualty calculations. The weighted 20% transition penalty on
+  land is unchanged. Adjacent river/sea cells connect without another transition.
+- Army processing includes both land and sea: living units, prisoners,
+  missions, objective scoring, shared-square conflicts, mercenary deployment
+  and expiry, and retreat re-entry. Sea re-entry receives the boat arrival wait.
+  Castles, resource sites, and province ownership remain land-only.
+- Saved/custom maps preserve their own Sea settings; missing legacy metadata
+  means Sea off, not the new-game default. Sandbox placement on sea is visibly
+  disallowed rather than silently losing units.
 - Each match generates multiple irregular terrain patches aiming for 10%
   mountains, 20% hills, 20% forest, and the remaining plains, rounded to whole
   squares. Patches aim to stay within six mountain or ten hill/forest squares,
@@ -870,7 +906,10 @@ chess rules.
   contains both friendly and enemy candidates.
 - An interception winner can be joined by other planned arrivals at its
   destination; those candidates merge by player before the resulting stacks
-  battle.
+  battle. Captures from the interception join the winner even if another enemy
+  still occupies the destination and must fight in that subsequent battle.
+- A battle winner keeps its captures even when another enemy temporarily remains
+  on the destination while its own movement or battle awaits resolution.
 - Enemy collision groups show every involved candidate after same-player
   consolidation.
 - Every involved fighting candidate participates; there is no flee choice.
@@ -878,8 +917,8 @@ chess rules.
 - The winner is selected randomly using the displayed win probabilities.
 - Fighting sides start with equal shares (50/50 for two sides). Add each side's
   total bonus and subtract the average opposing total. A larger counted army's
-  size bonus is `1 - (smallerArmy / biggerArmy) - 0.40 +
-  ((biggerArmy - smallerArmy - 1) * 0.05)` (clamped at zero); if all
+  size bonus is `max(0, max(0, 1 - (smallerArmy / biggerArmy) - 0.25) +
+  ((biggerArmy - smallerArmy) * 0.05))`; if all
   opponents have zero counted units, the counted army gets +100% and guaranteed
   victory, including multi-side battles. Bonuses are additive: size advantage, royal units, XP/armour (+5% per level summed across combat
   units), terrain, and garrisoned stationary Tower defence (+20%, upgraded
@@ -898,8 +937,8 @@ chess rules.
 - If any candidate contains a Pawn, Tower, or Horse, the battle uses the
   standard league:
   - Base stack size counts only Pawns, Towers, and Horses.
-  - A candidate receives a 20% bonus for every counted unit it has above the
-    strongest opposing candidate's counted stack size. This adds directly to
+  - A larger candidate receives the proportional size bonus above, comparing
+    against the strongest opposing candidate's counted stack size. This adds directly to
     the total battle bonus; casualty odds retain a 1.35 strength curve.
   - Each King adds 20% and each Queen or Bishop adds 10% to the total battle
     bonus. Casualty strength retains its previous 10%/5% royal bonuses.
@@ -1028,9 +1067,9 @@ chess rules.
   owns others.
 - Pacifist is assigned to at most one player per game, never alongside
   Homewrecker. It starts completed and contributes its assigned +6 to +12
-  points. Attacking a visible stationary enemy or starting a siege on a
-  player's Tower permanently fails it. Fighting rebels, defending (including
-  a sally), simultaneous
+  points. Attacking another player, including starting a siege on their Tower,
+  outside a province you own permanently fails it. Fighting rebels, defending
+  (including a sally), simultaneous
   collisions and swaps, and encountering enemies concealed by fog or forest
   do not fail it. A Tower remains visible even if its garrison is concealed.
 - Kings and Queens in stacks, prisoner custody, or retreat queues count as alive.

@@ -24,6 +24,7 @@ const api = vm.runInContext(`const gameState = new GameState();
        getBattleCandidateData, processRetreatsAtRoundStart,
        rebelId: REBEL_PLAYER_ID, getPieceContents, getUnitDisplayClass })`, context);
 const { state } = api;
+state.seaEnabled = false;
 state.startingPosition = 'corner';
 const seedPlayers = [true, true, false, false];
 const seededMapA = api.createStartingBoard(seedPlayers, 12, 'test-seed');
@@ -41,7 +42,8 @@ assert.equal(JSON.stringify({
     resourceBalance: state.resourceBalance,
     resourceCapitals: state.resourceCapitals,
     provinceResources: state.provinceResources, mapSeed: state.mapSeed,
-    provinceDistribution: state.provinceDistribution, provinceSizeVariety: state.provinceSizeVariety
+    provinceDistribution: state.provinceDistribution, provinceSizeVariety: state.provinceSizeVariety,
+    seaEnabled: state.seaEnabled, seaShape: state.seaShape, seaBoard: state.seaBoard, mapShape: state.mapShape
 }),
     JSON.stringify(seededMapA), 'Starting the game uses the exact preview for its seed');
 

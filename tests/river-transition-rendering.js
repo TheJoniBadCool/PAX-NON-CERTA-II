@@ -31,6 +31,7 @@ const { state } = api;
 state.boardSize = 12;
 state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
 state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+state.seaBoard = Array(context.getTerritoryMap().cells.length - 12 * 12).fill(null);
 const unit = api.createUnit(1, 'q', 'queen');
 state.board[5][5] = { id: 'army', player: 1, type: 'q', contents: [unit] };
 const rendered = () => boardEl.children[5 * 12 + 5].children.find(child =>
@@ -79,6 +80,15 @@ assert(square.children.some(child => child.className === 'held-count'),
     'A siege army still shows its stack amount');
 assert(square.children.some(child => child.className === 'siege-timer'),
     'A siege timer remains visible alongside the stack amount');
+
+state.seaBoard[0] = { id: 'sea-queen', player: 1, type: 'q', contents: [api.createUnit(1, 'q', 'sea-unit')] };
+api.renderBoard();
+const seaSquare = boardEl.children[144];
+assert.match(seaSquare.className, /biome-sea/);
+assert.equal(seaSquare.children.find(child => child.className.includes('territory-army')).innerHTML,
+    api.icons.boat, 'Sea uses the same selectable boat icon as rivers');
+assert(seaSquare.children.some(child => child.className === 'held-count'),
+    'A sea boat displays its stack amount');
 
 const css = fs.readFileSync('styles.css', 'utf8');
 assert.match(css, /\.siege-timer\s*\{[^}]*top:\s*1px;[^}]*right:\s*auto;[^}]*left:\s*1px;/);

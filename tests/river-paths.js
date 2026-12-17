@@ -12,7 +12,7 @@ const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, initBoard, createStartingBoard, createSeededRandom, getTerritoryMap,
         getRiverDisplayMap, generateRiverPaths, isTowerPiece, getTowerGate })`, context);
 
-for (const size of [12, 16, 20, 24, 28, 32]) {
+for (const size of [12, 16, 20, 24, 28, 32, 36]) {
     for (const seed of ['river-a', 'river-b']) {
         const starting = api.createStartingBoard([true, true], size, seed);
         const map = api.getTerritoryMap(size, seed);

@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
+assert.match(fs.readFileSync('PaxNonCerta.html', 'utf8'), /<option value="36">36 × 36<\/option>/);
+
 const context = vm.createContext({
     console,
     randomLevel() { return 0; }
@@ -18,9 +20,9 @@ const api = vm.runInContext(`({
     createStartingBoard, getProvinceIndex
 })`, context);
 
-assert.deepEqual(Array.from(api.sizes), [12, 16, 20, 24, 28, 32]);
+assert.deepEqual(Array.from(api.sizes), [12, 16, 20, 24, 28, 32, 36]);
 api.state.startingPosition = 'corner';
-for (const size of [10, 14, 18, 22]) {
+for (const size of [10, 14, 18, 22, 40]) {
     assert.throws(() => api.initBoard(null, size), /Unsupported board size/);
 }
 
@@ -110,7 +112,7 @@ for (let player = 1; player <= 2; player++) {
     }
 }
 assert(api.isValidSavedSetup({ activePlayers: [true, true, false, false], board: smallSetup }));
-for (const size of [10, 14, 18, 22]) {
+for (const size of [10, 14, 18, 22, 40]) {
     assert(!api.isValidSavedSetup({
         activePlayers: [true, true, false, false],
         board: Array.from({ length: size }, () => Array(size).fill(null))

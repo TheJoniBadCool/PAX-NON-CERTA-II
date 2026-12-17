@@ -181,6 +181,7 @@ const ctx = {
     })),
     gameState: state,
     customMapPreview: null,
+    refreshCustomMapPreview() {},
     customSetupStatusEl: element(),
     mainMenuModal: element(), playerSelectionModal: element(), customSetupModal: element(),
     clashOverlay: element(), battleLogEl: element(),
@@ -306,7 +307,8 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/setup-utils.js')}
-    return { isValidSavedSetup, cloneSetupBoard, updateCapitalResourceOption };
+    return { isValidSavedSetup, cloneSetupBoard, updateCapitalResourceOption,
+        initializeCustomSeaSettings, readSeaSetupSettings };
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/map-geometry.js')}
@@ -315,6 +317,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
         getProvinceSizeRange, ProvinceGenerationError, getLegacyProvinceIndex,
         cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan, getBiome,
         getTerritoryNeighbors, getTerritoryMap, getProvinceDistance,
+        isValidTerritoryReference, territoryRefToId, territoryIdToRef,
         getTerritoryDistance, getTerritoriesInRange };
 }`)({
     gameState: state,
@@ -327,7 +330,8 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/models.js')}
     ${readSource('js/movement-rules.js')}
     return { validatePrisonerPlans, getPlannedPieceContents, isPrisoner, canMoveWholePiece, canMoveHeldUnit,
-        getMergedPieceType, getUnitName, getSquarePieces, getPieceAt, getPieceByIdAt, getPiecesAt, arePlayersAllied,
+        getMergedPieceType, getUnitName, getSquarePieces, getBoardRows, getBoardSquare, isWaterBiome,
+        forEachTerritorySquare, getPieceAt, getPieceByIdAt, getPiecesAt, arePlayersAllied,
         arePlayersFriendly, putPieceAt, removePieceAt, canUnitsEnterSquare,
         getAdjacentMoves, getUnitType, isMercenary, isRiverTransitioning,
         isRiverEmbarkation, isRiverDisembarkation, createUnit, isPrisonerOnly,
@@ -352,7 +356,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
         purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions,
         advanceMercenaryAuction, startMercenaryPurchase, applyMercenaryAuctionAction, placeMercenary,
         getMercenaryTargets, reconcileMercenaryPlacements, rebuildMercenaryPlanLocks,
-        MERCENARY_COMPANIES, canStartMercenaryPurchase, canEmployMercenary };
+        MERCENARY_COMPANIES, canStartMercenaryPurchase, canEmployMercenary, getMissionLabel };
 }`)(ctx));
 
 async function run() {
@@ -447,6 +451,8 @@ async function run() {
     setupMode.handlers.change();
     countSelect.handlers.change({ target: { value: '16' } });
     assert(countSelect.value === '16', 'Custom placement permits sixteen players');
+    ctx.applyPlayerColors([ctx.PLAYER_COLORS[2], ctx.PLAYER_COLORS[1],
+        ctx.PLAYER_COLORS[0], ...ctx.PLAYER_COLORS.slice(3)]);
     for (let index = 2; index < 15; index++) {
         lobbyRows = document.getElementById('mp-roster').children.slice(-16);
         lobbyRows[index].children[2].handlers.click();
@@ -465,6 +471,22 @@ async function run() {
         new Set(ctx.PLAYERS.map(player => player.color)).size === 16 &&
         lastGuest.sent.at(-1).colors[1] === displacedBotColor,
         'Taking a bot color in a full lobby reassigns bots and synchronizes every human');
+    const renamedRoster = lastGuest.sent.at(-1).roster;
+    for (let index = 2; index < 15; index++) {
+        const expectedName = `${ctx.PLAYERS[index].colorName} Bot`;
+        assert(renamedRoster[index].name === expectedName && ctx.PLAYERS[index].name === expectedName,
+            'Every bot name follows its reassigned color in host state and guest snapshots');
+        lobbyRows = document.getElementById('mp-roster').children.slice(-16);
+        assert(lobbyRows[index].children[1].innerText === `${expectedName} (bot)`,
+            'The host lobby shows updated bot names');
+    }
+    assert(ctx.PLAYERS[1].colorName === 'Red' && renamedRoster[2].name !== 'Red Bot' &&
+        renamedRoster[0].name === 'Host' && renamedRoster[1].name === 'Guest' &&
+        renamedRoster[15].name === 'Last Guest',
+        'Taking Red removes the misleading Red Bot name and preserves human names');
+    assert(ctx.getMissionLabel({ kind: 'no-attack-player', targetPlayer: 3 }) ===
+        `Do not attack ${ctx.PLAYERS[2].colorName} Bot for 12 rounds`,
+        'A restraint mission names the actual opponent, not the recipient newly assigned Red');
     lastGuest.close();
     for (let index = 2; index < 15; index++) {
         lobbyRows = document.getElementById('mp-roster').children.slice(-16);
@@ -617,6 +639,34 @@ async function run() {
     assert(!document.getElementById('game-room-code').classList.contains('hidden') &&
         document.getElementById('game-room-code-value').innerText === document.getElementById('mp-room-code').innerText,
         'The host sees the lobby room code during the match');
+    const previousBattle = state.pendingBattle;
+    const progressId = 'unanimous-battle-start';
+    ctx.activeBattleProgressId = progressId;
+    state.pendingBattle = { id: progressId, started: false, group: { candidates: [] } };
+    ctx.clashOverlay.classList.remove('hidden');
+    ctx.btnStartBattle.classList.remove('hidden');
+    ctx.btnProceedBattle.classList.add('hidden');
+    let battleStarted = false;
+    multiplayer.requestBattleProgress('start', progressId, () => {
+        battleStarted = true;
+        state.pendingBattle.started = true;
+        ctx.btnStartBattle.classList.add('hidden');
+    });
+    assert(!battleStarted, 'The host waits for every active human to ready the battle');
+    guest.emit('data', { type: 'battle-progress', stage: 'start', progressId, gameId: 1, round: 1 });
+    assert(battleStarted, 'The battle starts as soon as all active human players are ready');
+    ctx.btnProceedBattle.classList.remove('hidden');
+    let battleProceeded = false;
+    multiplayer.requestBattleProgress('proceed', progressId, () => {
+        battleProceeded = true;
+        ctx.clashOverlay.classList.add('hidden');
+    });
+    assert(!battleProceeded, 'The host also waits for every active human before proceeding');
+    guest.emit('data', { type: 'battle-progress', stage: 'proceed', progressId, gameId: 1, round: 1 });
+    assert(battleProceeded, 'All active human players can proceed without the countdown');
+    state.pendingBattle = previousBattle;
+    ctx.activeBattleProgressId = null;
+    ctx.clashOverlay.classList.add('hidden');
     const startedColors = ctx.PLAYERS.map(player => player.color);
     guest.emit('data', { type: 'color', color: startedColors[2] });
     assert(ctx.PLAYERS.every((player, index) => player.color === startedColors[index]) &&
@@ -765,11 +815,11 @@ async function run() {
     assert(guest.sent.some(message => message.type === 'notice' && message.text.includes('Purchase rejected')),
         'The host rejects a repeated upgrade');
     const guestTower = state.board[1][0].contents[0];
-    guestTower.resourceStockpile = { gold: 3, food: 1 };
+    guestTower.resourceStockpile = { gold: 1, food: 2 };
     ctx.refreshResourceTotals();
     const previousHand = state.luckyCards[1].slice();
     guest.emit('data', { type: 'purchase', action: 'lucky', targetId: '__proto__', gameId: 1, round: 3 });
-    assert(state.luckyCards[1].length === previousHand.length && state.resources[1].gold === 3,
+    assert(state.luckyCards[1].length === previousHand.length && state.resources[1].gold === 1,
         'The host rejects an invalid Lucky Card category without charging');
     guest.emit('data', { type: 'purchase', action: 'lucky', targetId: 'intrigue', gameId: 1, round: 3 });
     const purchasedCard = state.luckyCards[1].at(-1);
@@ -2571,10 +2621,19 @@ async function run() {
     assert(state.fogSight === 'large', 'A guest must restore the host-selected fog sight from a snapshot');
     assert(state.autoBattles, 'A guest restores the automatic battle setting from the host');
     relay.connection.emit('data', { type: 'battle', visible: true, candidates: '', result: 'Ready',
-        countdown: 'Battle starts in 4s', color: '', rolls: '', target: null, cardOptions: [] });
+        countdown: 'Battle starts in 4s', color: '', rolls: '', target: null, cardOptions: [],
+        progressId: 'client-battle', progressStage: 'start', startVisible: true,
+        proceedVisible: false, readyPlayers: [0], requiredPlayers: [0, sync.you] });
     assert(document.getElementById('battle-countdown').innerText === 'Battle starts in 4s' &&
         !document.getElementById('battle-countdown').classList.contains('hidden') &&
-        ctx.clashResult.innerText === 'Ready', 'Guests see the host countdown without manual-start text');
+        ctx.btnStartBattle.innerText === '▶ Start (1/2)' &&
+        !ctx.btnStartBattle.classList.contains('hidden'),
+        'Guests see the host countdown, readiness, and Start button');
+    ctx.btnStartBattle.onclick();
+    assert(relay.connection.sent.at(-1).type === 'battle-progress' &&
+        relay.connection.sent.at(-1).progressId === 'client-battle' &&
+        relay.connection.sent.at(-1).stage === 'start',
+        'Guest Start clicks send a vote to the host');
     relay.connection.emit('data', { type: 'battle', visible: false, candidates: '', result: '',
         countdown: '', color: '', rolls: '', target: null, cardOptions: [] });
     assert(document.getElementById('battle-countdown').classList.contains('hidden'),
@@ -2717,7 +2776,7 @@ async function run() {
     timedSync.game.planningTimeSeconds = 5;
     timedSync.hostNow = 5000;
     timedSync.game.planningDeadline = 10000;
-    timedSync.myPlan = [{ pieceId: 'restored-draft' }];
+    timedSync.myPlan = [{ pieceId: 'restored-draft', from: [0, 0], to: [0, 0] }];
     relay.connection.emit('data', timedSync);
     assert(!ctx.PlanningTimer.expired() && document.getElementById('planning-countdown').innerText.endsWith('0:05'),
         'Guest clocks use host time even with a different local clock');
@@ -2741,6 +2800,46 @@ async function run() {
     await multiplayer.toggleCommit();
     assert(document.getElementById('planning-countdown').innerText.endsWith('0:00') && ctx.btnFinishPlan.disabled,
         'Guests cannot edit or unlock at expiry while waiting for the host snapshot');
+    const seaSync = JSON.parse(JSON.stringify(timedSync));
+    seaSync.gameId = 5;
+    Object.assign(seaSync.game, { seaEnabled: true, seaShape: 'peninsula', planningTimeSeconds: 0 });
+    const seaMap = ctx.getTerritoryMap(seaSync.game.boardSize, seaSync.game.mapSeed,
+        seaSync.game.provinceDistribution, seaSync.game.provinceSizeVariety, true, 'peninsula');
+    seaSync.game.seaBoard = Array(seaMap.cells.length - seaSync.game.boardSize ** 2).fill(null);
+    seaSync.game.seaBoard[0] = { id: 'reconnected-boat', player: 2, type: 'p', contents: [
+        { id: 'reconnected-pawn', player: 2, type: 'p',
+            riverTransit: { phase: 'embarking', readyRound: 9 }, resourceStockpile: { gold: 99 } },
+        { id: 'reconnected-prisoner', player: 1, type: 'n', prisonerOf: 2 }
+    ] };
+    seaSync.myPlan = [{ pieceId: 'reconnected-boat',
+        from: [seaSync.game.boardSize, 0], to: [seaSync.game.boardSize, 0] }];
+    seaSync.myPaths = [];
+    relay.connection.emit('data', seaSync);
+    assert(state.seaEnabled && state.seaShape === 'peninsula' &&
+        state.seaBoard.length === seaSync.game.seaBoard.length,
+        'Guest reconnect applies deterministic Sea settings and separate army storage');
+    assert(state.seaBoard[0].contents[0].riverTransit.readyRound === 9 &&
+        state.seaBoard[0].contents[1].prisonerOf === 2 &&
+        state.seaBoard[0].contents[0].resourceStockpile === undefined,
+        'Reconnect preserves boat transit and prisoners while stripping private unit resources');
+    const invalidSeaSync = JSON.parse(JSON.stringify(seaSync));
+    invalidSeaSync.game.seaShape = 'invalid';
+    relay.connection.emit('data', invalidSeaSync);
+    assert(state.seaShape === 'peninsula', 'Malformed Sea metadata cannot replace reconnect state');
+    invalidSeaSync.game.seaShape = 'peninsula';
+    invalidSeaSync.myPaths = [{ steps: [{
+        from: [seaSync.game.boardSize, 99999], to: [0, 0]
+    }] }];
+    relay.connection.emit('data', invalidSeaSync);
+    assert(state.movementPaths[1].length === 0, 'Nonexistent sea IDs in reconnect routes are rejected');
+    const legacySync = JSON.parse(JSON.stringify(timedSync));
+    legacySync.gameId = 6;
+    delete legacySync.game.seaEnabled;
+    delete legacySync.game.seaShape;
+    delete legacySync.game.seaBoard;
+    relay.connection.emit('data', legacySync);
+    assert(!state.seaEnabled && state.seaBoard.length === 0,
+        'Old hosts lacking Sea metadata migrate to land-only storage instead of inventing new sea');
     print('Multiplayer turn checks passed');
 }
 
