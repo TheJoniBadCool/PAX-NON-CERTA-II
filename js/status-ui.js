@@ -37,7 +37,7 @@ function renderPrisoners() {
             held[unit.prisonerOf - 1].set(unit.id, unit);
         }
     });
-    gameState.board.forEach(row => row.forEach(square => {
+    getBoardRows().forEach(row => row.forEach(square => {
         getSquarePieces(square).forEach(piece => addUnits(getPieceContents(piece)));
     }));
     gameState.retreating.forEach(entries => entries.forEach(entry => addUnits(entry.contents)));
@@ -179,7 +179,8 @@ document.getElementById('temporary-objectives-list').addEventListener('click', e
     if (!mission || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
     const targets = getMissionTargetSquares(mission, gameState.turnIndex + 1);
     Array.from(boardEl.children).forEach(square => square.classList.remove('sq-mission-target'));
-    targets.forEach(([r, c]) => boardEl.children[r * gameState.boardSize + c]?.classList.add('sq-mission-target'));
+    targets.forEach(square => boardEl.children[territoryRefToId(square)]
+        ?.classList.add('sq-mission-target'));
     button.title = targets.length ? 'Target highlighted without changing visibility' : 'Target is not currently on the board';
 });
 
@@ -397,15 +398,15 @@ function updatePendingTradeWarning() {
     const list = document.getElementById('pending-trade-list');
     const rows = trades.map(trade => {
         const sender = PLAYERS[trade.from].name;
-        const amounts = (values, direction, arrow) => {
+        const amounts = (values, direction, arrow, arrowClass) => {
             const resources = RESOURCE_TYPES.filter(({ key }) => values[key] > 0);
             const label = resources.length
                 ? resources.map(({ key, label }) => `${values[key]} ${label}`).join(', ') : 'nothing';
             const icons = resources.length ? formatResourceTradeAmounts(values) : '∅';
-            return `<span title="${direction}: ${escapeHtml(label)}" aria-label="${direction}: ${escapeHtml(label)}">${arrow} ${icons}</span>`;
+            return `<span title="${direction}: ${escapeHtml(label)}" aria-label="${direction}: ${escapeHtml(label)}"><span class="pending-trade-arrow ${arrowClass}" aria-hidden="true">${arrow}</span> ${icons}</span>`;
         };
-        const terms = `<span class="pending-trade-terms">${amounts(trade.give, 'You receive', '↓')} ${amounts(trade.receive, 'You give', '↑')}</span>`;
-        return `<div class="pending-trade-row">${diplomacyBall(trade.from)}${trade.to === -1 ? '<span title="Optional broadcast exchange">All</span>' : ''}${terms}${resourceTradeButton(trade.from, 'accept', '✓', trade.id, false, `Accept exchange from ${sender}`)}${resourceTradeButton(trade.from, 'decline', '✕', trade.id, false, `Decline exchange from ${sender}`)}</div>`;
+        const terms = `<span class="pending-trade-terms">${amounts(trade.receive, 'You give', '↓', 'pending-trade-arrow-give')} ${amounts(trade.give, 'You receive', '↑', 'pending-trade-arrow-receive')}</span>`;
+        return `<div class="pending-trade-row">${diplomacyBall(trade.from)}<span class="pending-trade-separator" aria-hidden="true">|</span>${trade.to === -1 ? '<span title="Optional broadcast exchange">All</span>' : ''}${terms}${resourceTradeButton(trade.from, 'accept', '✓', trade.id, false, `Accept exchange from ${sender}`)}${resourceTradeButton(trade.from, 'decline', '✕', trade.id, false, `Decline exchange from ${sender}`)}</div>`;
     }).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
 }
@@ -552,13 +553,12 @@ function showResourceTradeProposal(target, anchor = null) {
     if (gameState.phase !== 'PLANNING' || gameState.committed[gameState.turnIndex] ||
         Multiplayer.isPendingCommit()) return;
     document.getElementById('resource-trade-target').value = String(target);
-    document.getElementById('resource-trade-title').innerText = target === -1
-        ? 'Resource exchange with all players' : `Resource exchange with ${PLAYERS[target].name}`;
     document.getElementById('resource-trade-error').innerText = '';
     document.getElementById('resource-trade-amounts').innerHTML = RESOURCE_TYPES.map(({ key, label, icon }) =>
-        `<tr><th scope="row">${icon} ${escapeHtml(label)}</th>${['give', 'receive'].map(side =>
-            `<td><span class="resource-trade-amount"><input class="resource-trade-input" type="number" name="${side}-${key}" data-side="${side}" data-resource="${key}" aria-label="${side === 'give' ? 'You give' : 'They give'} ${escapeHtml(label)}" min="0" step="1" value="0" required><span class="resource-trade-available"></span></span></td>`
-        ).join('')}</tr>`
+        `<tr><th scope="row">${icon} ${escapeHtml(label)}</th>${['give', 'receive'].map(side => {
+            const amountLabel = escapeHtml(`${side === 'give' ? 'You give' : 'They give'} ${label}`);
+            return `<td><span class="resource-trade-amount"><button class="diplomacy-button resource-trade-step" type="button" data-trade-step="-1" aria-label="Decrease ${amountLabel}">−</button><input class="resource-trade-input" type="number" name="${side}-${key}" data-side="${side}" data-resource="${key}" aria-label="${amountLabel}" min="0" step="1" value="0" required><button class="diplomacy-button resource-trade-step" type="button" data-trade-step="1" aria-label="Increase ${amountLabel}">+</button><span class="resource-trade-available"></span></span></td>`;
+        }).join('')}</tr>`
     ).join('');
     updateResourceTradeAvailability();
     document.getElementById('resource-trade-request-modal').classList.add('hidden');
@@ -566,6 +566,15 @@ function showResourceTradeProposal(target, anchor = null) {
     resourceTradeProposalAnchor = anchor;
     if (typeof makeRoomBelowPopupAnchor === 'function') makeRoomBelowPopupAnchor(anchor);
     positionResourceTradeProposal();
+}
+
+function stepResourceTradeAmount(event) {
+    const button = event.target.closest('button[data-trade-step]');
+    if (!button || button.disabled) return;
+    const input = button.parentElement.querySelector('.resource-trade-input');
+    if (button.dataset.tradeStep === '1') input.stepUp();
+    else input.stepDown();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function updateResourceTradeAvailability() {

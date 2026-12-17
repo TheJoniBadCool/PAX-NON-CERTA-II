@@ -70,6 +70,7 @@ const Tutorial = (() => {
         cancelBattleProgress();
         cancelBoardLuckyCardSelection();
         gameState.reset();
+        gameState.seaEnabled = false;
         gameState.planningTimeSeconds = 0;
         gameState.multiplayer = true;
         gameState.victoryPoints = 999;
@@ -858,7 +859,7 @@ const Tutorial = (() => {
                 scene.army.contents = ['n', 'n', 'k', 'q', 'b'].map((type, index) => createUnit(1, type, `practice-size-${index}`));
                 addArmy(scene.b, 2, ['n'], 'practice-size-defender');
             },
-            'Standard size counts Pawns, Horses and Towers, not Kings, Queens or Bishops. Here two Horses against one add +10% size, and King +20%, Queen +10% and Bishop +10% add +40% support: with no other bonus the attacker has 100% uncapped, displayed at 99%. Size examples: 2 vs 4 gives +15%; 1 vs 3 gives about +32%; 1 vs 4 gives +45%.'),
+            'Standard size counts Pawns, Horses and Towers, not Kings, Queens or Bishops. Here two Horses against one add +30% size, and King +20%, Queen +10% and Bishop +10% add +40% support: with no other bonus the attacker has 120% uncapped, displayed at 99%. Size examples: 3 vs 4 gives +5%; 2 vs 4 gives +35%; 1 vs 3 gives about +52%; 1 vs 4 gives +65%.'),
         battleExample('Battle bonuses: armour, XP, terrain & penalties',
             'Compare upgraded troops against a forest defender and identify the different bonuses.',
             () => {
@@ -974,7 +975,7 @@ const Tutorial = (() => {
                     }),
                 `${definition.label} costs ${formatResourceCost(definition.cost)}. The payment is immediate and buys one random card, not immediate use of that card. Military focuses on movement/combat; Intrigue on disruption/information; Resources / Upgrades on stores and improvements.`)),
             review('#resources-p1', '🃏🃏🃏 → 💰↓', 'Check the costs of all three cards.',
-                'Military costs 2 Gold, 1 Metal and 1 Horse. Intrigue costs 3 Gold and 1 Food. Resources / Upgrades costs 2 Gold, 1 Wood and 1 Stone. Duplicates are possible, and Reset Plans never undoes card purchases or played effects.')
+                'Military costs 1 Gold, 1 Metal and 1 Horse. Intrigue costs 1 Gold and 2 Food. Resources / Upgrades costs 1 Gold, 1 Wood and 1 Stone. Duplicates are possible, and Reset Plans never undoes card purchases or played effects.')
         ]
     }]);
     insertLessonsBefore('17 · Lucky Cards & targets', [{

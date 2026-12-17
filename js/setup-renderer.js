@@ -19,23 +19,30 @@
             customSetupBoardEl.style.setProperty('--board-size', gameState.boardSize);
             const starting = customMapPreview?.starting;
             const map = getTerritoryMap(gameState.boardSize,
-                starting?.mapSeed ?? document.getElementById('custom-map-seed').value.trim());
+                starting?.mapSeed ?? document.getElementById('custom-map-seed').value.trim(),
+                starting?.provinceDistribution || gameState.provinceDistribution || 'legacy',
+                starting?.provinceSizeVariety || gameState.provinceSizeVariety || 'same',
+                starting ? starting.seaEnabled === true : gameState.seaEnabled === true,
+                starting?.seaShape || gameState.seaShape || 'island',
+                starting?.mapShape || gameState.mapShape || 'square');
             const displayMap = getRiverDisplayMap(map, starting?.biomes);
             prepareTerritoryBoard(customSetupBoardEl, displayMap);
             const provinceOwners = starting ? getProvinceOwners(starting.board, map) : null;
-            for (let r = 0; r < gameState.boardSize; r++) {
-                for (let c = 0; c < gameState.boardSize; c++) {
+            for (const cell of map.cells) {
+                    const [r, c] = territoryIdToRef(cell.id, map);
+                    const isSea = r === gameState.boardSize || cell.biome === 'sea';
                     const square = document.createElement('div');
                     square.className = `square custom-setup-square ${(r + c) % 2 === 0 ? 'sq-light' : 'sq-dark'}`;
-                    if (starting) {
-                        const biome = starting.biomes[r][c];
+                    if (starting || isSea) {
+                        const biome = isSea ? 'sea' : starting.biomes[r][c];
                         square.classList.add(`biome-${biome}`);
                         square.title = `${biome} · ${coordsToNotation(r, c)}`;
-                        const owner = provinceOwners[getProvinceIndex(r, c, gameState.boardSize, map)];
+                        const owner = isSea ? null : provinceOwners[getProvinceIndex(r, c, gameState.boardSize, map)];
                         if (owner) square.classList.add(`zone-p${owner}`);
                     }
                     positionTerritorySquare(square, r, c, displayMap);
-                    const piece = gameState.customSetupBoard[r][c];
+                    if (isSea) square.title += ' · Read-only: starting pieces and map edits are land-only';
+                    const piece = isSea ? null : gameState.customSetupBoard[r][c];
                     if (piece) {
                         square.classList.add(piece.player === REBEL_PLAYER_ID
                             ? 'custom-piece-rebel' : `custom-piece-p${piece.player}`);
@@ -48,7 +55,7 @@
                             square.appendChild(badge);
                         }
                     }
-                    if (starting) {
+                    if (starting && !isSea) {
                         renderProvinceResource(square, r, c, starting.provinceResources,
                             gameState.boardSize, starting.biomes, false, map);
                         const marker = square.querySelector('.province-resource');
@@ -73,9 +80,10 @@
                     square.addEventListener('click', () => editCustomSquare(r, c));
                     square.addEventListener('contextmenu', event => event.preventDefault());
                     customSetupBoardEl.appendChild(square);
-                }
             }
         }
+
+        bindSeaSetupControls();
 
         function renderSavedSetups(listElement, includeLoadButton) {
             const setups = getSavedSetups();

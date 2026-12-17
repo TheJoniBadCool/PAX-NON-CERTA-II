@@ -17,7 +17,7 @@ function getMercenaryCost(company, extraGold = 0) {
 
 function getMercenaryTargets(player) {
     const targets = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         if (getSiegeAtSquare([r, c])) return;
         getSquarePieces(square).filter(piece => piece.player === player)
             .forEach(piece => targets.push({ piece, row: r, column: c }));
@@ -163,6 +163,8 @@ function placeMercenary(player, companyId, targetId) {
     }
     const unit = createMercenaryUnit(contract);
     const piece = target.piece;
+    const transit = getPieceContents(piece).find(isRiverTransitioning)?.riverTransit;
+    if (transit) unit.riverTransit = { ...transit };
     cancelMercenaryCompositionPlans(piece);
     piece.contents = [...getPieceContents(piece), unit];
     piece.type = getMergedPieceType(piece.contents);
@@ -200,7 +202,7 @@ function expireMercenaryContracts() {
         contract.expiresRound <= gameState.round || gameState.eliminated[contract.player - 1]);
     if (!expired.length) return;
     const ids = new Set(expired.map(contract => contract.unitId));
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
             const contents = getPieceContents(piece);
             if (!contents.some(unit => ids.has(unit.id))) return;

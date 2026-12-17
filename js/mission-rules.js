@@ -19,7 +19,7 @@ function chooseWeightedMissionEntry(entries, random) {
 
 function getMissionBoardUnits() {
     const units = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+    getBoardRows().forEach((row, r) => row.forEach((square, c) =>
         getSquarePieces(square).forEach(piece => {
             piece.contents = getPieceContents(piece);
             piece.contents.forEach(unit => units.push({ unit, player: piece.player, square: [r, c] }));
@@ -285,7 +285,7 @@ function issueMissionBatches(startRound, random = Math.random, playerIndex = nul
                         }))] : [];
                 })(),
                 ...(() => {
-                    const targets = own.flatMap(target => gameState.board.flatMap((row, r) =>
+                    const targets = own.flatMap(target => getBoardRows().flatMap((row, r) =>
                         row.flatMap((_, c) => {
                             const distance = getTerritoryDistance([r, c], target.square);
                             return distance > 0 && distance <= 2 && isPassableSquare(r, c)

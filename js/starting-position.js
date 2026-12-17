@@ -194,8 +194,12 @@ function renderStartingPositionSelection() {
     const choices = getStartingProvinceChoices(startingPositionPlayer);
     const lockedCount = round ? (round.complete ? round.number : round.number - 1) : 0;
     Array.from(board.children).forEach((square, cell) => {
-        const r = Math.floor(cell / gameState.boardSize);
-        const c = cell % gameState.boardSize;
+        const [r, c] = territoryIdToRef(cell);
+        if (getBiome(r, c) === 'sea') {
+            square.classList.add('starting-province-unavailable');
+            square.onclick = null;
+            return;
+        }
         const province = getProvinceIndex(r, c, gameState.boardSize);
         const owner = gameState.activePlayers.findIndex((active, index) =>
             active && getStartingProvinceChoices(index).includes(province));

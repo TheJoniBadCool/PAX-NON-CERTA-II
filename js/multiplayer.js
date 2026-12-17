@@ -34,6 +34,7 @@ const Multiplayer = (() => {
         pendingCommit: null,
         pendingTimer: null,
         draftSignature: null,
+        battleProgress: null,
         interceptPending: false,
         mercenaryTimer: null,
         interceptUntilRound: 0,
@@ -78,6 +79,9 @@ const Multiplayer = (() => {
             count: m.count,
             boardSize: m.boardSize,
             riversEnabled: $('mp-rivers').checked,
+            seaEnabled: $('mp-sea-enabled')?.checked ?? true,
+            seaShape: $('mp-sea-shape')?.value || 'island',
+            mapShape: $('mp-map-shape')?.value || 'square',
             provinceDistribution: $('mp-province-distribution').value,
             provinceSizeVariety: $('mp-province-size-variety').value,
             progression: lobbyProgression(),
@@ -125,7 +129,8 @@ const Multiplayer = (() => {
                 $('mp-resource-capitals').checked, custom ? m.setupMap : null, $('mp-setup-mode').value,
                 $('mp-starting-army').value, Number($('mp-starting-province-count').value),
                 $('mp-province-distribution').value, $('mp-province-size-variety').value,
-                $('mp-rivers').checked);
+                $('mp-rivers').checked, $('mp-sea-enabled')?.checked ?? true,
+                $('mp-sea-shape')?.value || 'island', $('mp-map-shape')?.value || 'square');
         } catch (error) {
             if (!(error instanceof ResourceBalanceError || error instanceof ProvinceGenerationError)) throw error;
             invalidateLobbyMapPreview(error.message);
@@ -295,6 +300,7 @@ const Multiplayer = (() => {
     }
 
     function changePlayerColor(index, color) {
+        const previousColorNames = PLAYERS.map(player => player.colorName);
         const error = m.started ? 'Colors cannot be changed after the game starts.' :
             choosePlayerColor(index, color, m.roster, m.count);
         if (error) {
@@ -302,6 +308,13 @@ const Multiplayer = (() => {
             else send(m.slots[index]?.conn, { type: 'notice', text: error });
             return;
         }
+        m.slots.forEach((slot, other) => {
+            if (slot?.bot && slot.name === `${previousColorNames[other]} Bot`) {
+                slot.name = `${PLAYERS[other].colorName} Bot`;
+                PLAYERS[other].name = slot.name;
+            }
+        });
+        m.roster = rosterFromSlots();
         if (m.editingSetup) renderCustomSetupPlayers();
         renderLobby();
         broadcastSync();
@@ -319,6 +332,9 @@ const Multiplayer = (() => {
         m.editingSetup = true;
         gameState.boardSize = m.boardSize;
         gameState.riversEnabled = $('mp-rivers').checked;
+        gameState.seaEnabled = $('mp-sea-enabled')?.checked ?? true;
+        gameState.seaShape = $('mp-sea-shape')?.value || 'island';
+        gameState.mapShape = $('mp-map-shape')?.value || 'square';
         gameState.provinceDistribution = $('mp-province-distribution').value;
         gameState.provinceSizeVariety = $('mp-province-size-variety').value;
         gameState.progressionMode = progression;
@@ -349,6 +365,12 @@ const Multiplayer = (() => {
         m.boardSize = setup.board.length;
         $('mp-province-distribution').value = gameState.provinceDistribution;
         $('mp-province-size-variety').value = gameState.provinceSizeVariety;
+        if ($('mp-sea-enabled')) $('mp-sea-enabled').checked = gameState.seaEnabled === true;
+        if ($('mp-map-shape')) $('mp-map-shape').value = gameState.mapShape || 'square';
+        if ($('mp-sea-shape')) {
+            $('mp-sea-shape').value = gameState.seaShape || 'island';
+            $('mp-sea-shape').disabled = !gameState.seaEnabled;
+        }
         updateProvinceSizeOption();
         m.mapPreviewSignature = null;
         $('mp-map-preview').innerHTML = '';
@@ -568,6 +590,11 @@ const Multiplayer = (() => {
             }
             updatePlayerCards();
             syncNow();
+        } else if (message.type === 'battle-progress') {
+            if (message.gameId !== m.gameId || message.round !== gameState.round ||
+                m.slots[index]?.bot || gameState.eliminated[index] ||
+                !gameState.activePlayers[index]) return;
+            recordBattleProgress(index, message.stage, message.progressId);
         } else if (message.type === 'purchase') {
             if (message.gameId !== m.gameId || message.round !== gameState.round) return;
             const accepted = message.action === 'province-food'
@@ -645,6 +672,7 @@ const Multiplayer = (() => {
 
         m.roster = rosterFromSlots();
         broadcastSync();
+        if (m.started) finishBattleProgressIfReady();
         if (m.started) updatePlayerCards(); else renderLobby();
     }
 
@@ -680,8 +708,8 @@ const Multiplayer = (() => {
     function sanitizePlan(index, plan) {
         if (!Array.isArray(plan) || plan.length > 64 || gameState.eliminated[index]) return null;
         if (!['PLANNING', 'COMMITTED'].includes(gameState.phase)) return null;
-        const isSquare = square => Array.isArray(square) && square.length === 2 &&
-            square.every(value => Number.isInteger(value) && value >= 0 && value < gameState.boardSize);
+        const map = getTerritoryMap();
+        const isSquare = square => isValidTerritoryReference(square, map);
         if (!plan.every(entry => entry && isSquare(entry.from) && isSquare(entry.to)) ||
             !validatePrisonerPlans(index + 1, plan)) return null;
         const result = [];
@@ -813,6 +841,9 @@ const Multiplayer = (() => {
         if (progression === null) return;
         gameState.progressionMode = progression;
         gameState.riversEnabled = $('mp-rivers').checked;
+        gameState.seaEnabled = $('mp-sea-enabled')?.checked ?? true;
+        gameState.seaShape = $('mp-sea-shape')?.value || 'island';
+        gameState.mapShape = $('mp-map-shape')?.value || 'square';
         gameState.fogSight = $('mp-fog-sight').value;
         gameState.provinceDistribution = $('mp-province-distribution').value;
         gameState.provinceSizeVariety = $('mp-province-size-variety').value;
@@ -1611,6 +1642,12 @@ const Multiplayer = (() => {
         if (m.started) {
             message.game = {
                 board: cloneBoardWithoutResourceStores(),
+                seaBoard: gameState.seaEnabled
+                    ? cloneBoardWithoutResourceStores([gameState.seaBoard || []])[0] : [],
+                seaEnabled: gameState.seaEnabled === true,
+                seaShape: gameState.seaShape || 'island',
+                mapShape: gameState.mapShape || 'square',
+                riversEnabled: gameState.riversEnabled,
                 biomes: gameState.biomes,
                 hillHeld: gameState.hillHeld,
                 eliminated: gameState.eliminated,
@@ -1763,7 +1800,83 @@ const Multiplayer = (() => {
         }) });
     }
 
+    function currentBattleProgressStage() {
+        if (clashOverlay.classList.contains('hidden')) return null;
+        if (!btnStartBattle.classList.contains('hidden')) return 'start';
+        if (!btnProceedBattle.classList.contains('hidden')) return 'proceed';
+        return null;
+    }
+
+    function battleProgressId() {
+        return (typeof activeBattleProgressId === 'string' && activeBattleProgressId) ||
+            gameState.pendingBattle?.id || gameState.pendingCapture?.id || null;
+    }
+
+    function battleProgressPlayers() {
+        return m.slots.flatMap((slot, index) =>
+            slot && !slot.bot && gameState.activePlayers[index] && !gameState.eliminated[index] &&
+                (index === 0 || slot.conn?.open) ? [index] : []);
+    }
+
+    function battleProgressSnapshot(stage, progressId) {
+        const key = `${m.gameId}:${gameState.round}:${progressId}:${stage}`;
+        if (!m.battleProgress || m.battleProgress.key !== key) {
+            m.battleProgress = { key, stage, progressId, ready: [], action: null };
+        }
+        return m.battleProgress;
+    }
+
+    function finishBattleProgressIfReady() {
+        const progress = m.battleProgress;
+        if (!progress?.action || progress.stage !== currentBattleProgressStage() ||
+            progress.progressId !== battleProgressId()) return;
+        const players = battleProgressPlayers();
+        if (!players.length || !players.every(player => progress.ready.includes(player))) return;
+        const start = progress.action;
+        m.battleProgress = null;
+        start();
+    }
+
+    function recordBattleProgress(index, stage, progressId, action = null) {
+        if (!isHost() || !gameState.multiplayer ||
+            !['start', 'proceed'].includes(stage) ||
+            stage !== currentBattleProgressStage() || progressId !== battleProgressId() ||
+            stage === 'proceed' && gameState.pendingCapture) return;
+        const players = battleProgressPlayers();
+        if (!players.includes(index)) return;
+        const progress = battleProgressSnapshot(stage, progressId);
+        if (action) progress.action = action;
+        if (!progress.ready.includes(index)) progress.ready.push(index);
+        const button = stage === 'start' ? btnStartBattle : btnProceedBattle;
+        const playersReady = battleProgressPlayers();
+        button.innerText = stage === 'start'
+            ? `▶ Start (${progress.ready.length}/${playersReady.length})`
+            : `Proceed → (${progress.ready.length}/${playersReady.length})`;
+        button.disabled = progress.ready.includes(m.myIndex);
+        broadcastToClients(battleMessage());
+        finishBattleProgressIfReady();
+    }
+
+    function requestBattleProgress(stage, progressId, action = null) {
+        if (isHost()) {
+            recordBattleProgress(m.myIndex, stage, progressId, action);
+            return;
+        }
+        if (!m.conn || !m.conn.open) {
+            toast('Not connected to the room. Battle progress was not sent.');
+            return;
+        }
+        m.conn.send({
+            type: 'battle-progress', stage, progressId, gameId: m.gameId, round: gameState.round
+        }).catch(error => toast(`Could not send battle progress: ${error.message}`));
+    }
+
     function battleMessage() {
+        const progressStage = currentBattleProgressStage();
+        const progressId = battleProgressId();
+        const progress = progressStage && progressId
+            ? battleProgressSnapshot(progressStage, progressId) : null;
+        const requiredPlayers = progress ? battleProgressPlayers() : [];
         return {
             type: 'battle',
             visible: !clashOverlay.classList.contains('hidden'),
@@ -1774,6 +1887,12 @@ const Multiplayer = (() => {
             rolls: battleRollsEl.innerHTML,
             target: battleTargetSquare,
             battleId: gameState.pendingBattle?.started ? null : gameState.pendingBattle?.id || null,
+            progressId,
+            progressStage,
+            readyPlayers: progress?.ready || [],
+            requiredPlayers,
+            startVisible: !btnStartBattle.classList.contains('hidden'),
+            proceedVisible: !btnProceedBattle.classList.contains('hidden'),
             cardOptions: gameState.pendingBattle?.started ? [] :
                 getBattleLuckyCardOptions(gameState.pendingBattle?.group),
             pendingCapture: gameState.pendingCapture ? {
@@ -1911,7 +2030,68 @@ const Multiplayer = (() => {
         }
     }
 
+    function isValidSeaSnapshot(game, message = {}) {
+        if (!game || game.seaEnabled !== undefined && typeof game.seaEnabled !== 'boolean' ||
+            game.seaShape !== undefined && !['island', 'peninsula'].includes(game.seaShape) ||
+            game.mapShape !== undefined && !['square', 'irregular-mainland'].includes(game.mapShape) ||
+            !Number.isInteger(game.boardSize) || game.boardSize < 4 || game.boardSize > 36 ||
+            !['legacy', 'realistic'].includes(game.provinceDistribution || 'legacy') ||
+            !['same', 'small', 'medium', 'large'].includes(game.provinceSizeVariety || 'same')) return false;
+        let map;
+        try {
+            map = getTerritoryMap(game.boardSize, game.mapSeed || '',
+                game.provinceDistribution || 'legacy', game.provinceSizeVariety || 'same',
+                game.seaEnabled === true, game.seaShape || 'island', game.mapShape || 'square');
+        } catch (error) {
+            if (!(error instanceof ProvinceGenerationError)) throw error;
+            return false;
+        }
+        if (!game.seaEnabled && game.seaBoard !== undefined &&
+            (!Array.isArray(game.seaBoard) || game.seaBoard.length)) return false;
+        const validSeaPiece = piece => piece && typeof piece === 'object' &&
+            Number.isInteger(piece.player) && (piece.player === REBEL_PLAYER_ID ||
+                piece.player >= 1 && piece.player <= PLAYERS.length) &&
+            typeof piece.id === 'string' && Array.isArray(piece.contents) &&
+            piece.contents.every(unit => unit && typeof unit === 'object' && unit.type !== 'r' &&
+                (!unit.riverTransit?.destination || isValidTerritoryReference(unit.riverTransit.destination, map)));
+        if (game.seaEnabled && (!Array.isArray(game.seaBoard) ||
+            game.seaBoard.length !== map.cells.length - game.boardSize * game.boardSize ||
+            !game.seaBoard.every(square => square === null || typeof square === 'object' &&
+                getSquarePieces(square).every(validSeaPiece)))) return false;
+        if (game.mapShape === 'irregular-mainland') {
+            if (!Array.isArray(game.board) || game.board.length !== game.boardSize ||
+                !Array.isArray(game.biomes) || game.biomes.length !== game.boardSize ||
+                game.board.some((row, r) => !Array.isArray(row) || row.length !== game.boardSize ||
+                    !Array.isArray(game.biomes[r]) || game.biomes[r].length !== game.boardSize ||
+                    row.some((square, c) => {
+                        const sea = map.provinceCells[r * game.boardSize + c] < 0;
+                        return sea !== (game.biomes[r][c] === 'sea') ||
+                            sea && square !== null && (typeof square !== 'object' ||
+                                !getSquarePieces(square).every(validSeaPiece));
+                    }))) return false;
+            if (!isValidCustomMap({ biomes: game.biomes, provinceResources: game.provinceResources,
+                mapSeed: game.mapSeed, provinceDistribution: game.provinceDistribution,
+                provinceSizeVariety: game.provinceSizeVariety, mapShape: game.mapShape,
+                seaEnabled: game.seaEnabled, seaShape: game.seaShape }, game.boardSize, map)) return false;
+        }
+        const validStep = entry => entry && isValidTerritoryReference(entry.from, map) &&
+            isValidTerritoryReference(entry.to, map) &&
+            (entry.from[0] === entry.to[0] && entry.from[1] === entry.to[1] ||
+                getTerritoryNeighbors(...entry.from, map)
+                    .some(to => to[0] === entry.to[0] && to[1] === entry.to[1]));
+        if (message.myPlan != null && (!Array.isArray(message.myPlan) ||
+            !message.myPlan.every(validStep))) return false;
+        if (message.myPaths != null && (!Array.isArray(message.myPaths) ||
+            !message.myPaths.every(path => path && Array.isArray(path.steps) &&
+                path.steps.every(validStep)))) return false;
+        return true;
+    }
+
     function applySync(message) {
+        if (message.started && !isValidSeaSnapshot(message.game, message)) {
+            setStatus('Received invalid sea map data.', true);
+            return;
+        }
         if (m.pendingCommit !== null && message.committed &&
             message.committed[message.you] === m.pendingCommit) clearPendingCommit();
         m.code = message.code;
@@ -1968,6 +2148,11 @@ const Multiplayer = (() => {
             .filter(entry => entry.released).flatMap(entry => entry.contents.map(unit => unit.id)));
         Object.assign(gameState, {
             board: cloneBoardWithoutResourceStores(game.board),
+            seaEnabled: game.seaEnabled === true,
+            seaShape: game.seaShape || 'island',
+            mapShape: game.mapShape || 'square',
+            seaBoard: game.seaEnabled ? cloneBoardWithoutResourceStores([game.seaBoard])[0] : [],
+            riversEnabled: game.riversEnabled ?? true,
             biomes: game.biomes,
             hillHeld: game.hillHeld,
             eliminated: game.eliminated,
@@ -2097,14 +2282,30 @@ const Multiplayer = (() => {
             message.battleId ? [m.myIndex + 1] : []);
         const battleFieldEl = $('battle-field-container');
         if (battleFieldEl) battleFieldEl.innerHTML = message.field || '';
+        const readyPlayers = message.readyPlayers || [];
+        const requiredPlayers = message.requiredPlayers || [];
+        const progressAvailable = message.visible && message.progressId &&
+            requiredPlayers.includes(m.myIndex);
+        const showStart = progressAvailable && message.progressStage === 'start' && message.startVisible;
+        const showProceed = progressAvailable && message.progressStage === 'proceed' && message.proceedVisible;
         clashResult.innerText = message.result === 'Ready' && !message.countdown
-            ? 'Ready — the host starts the battle' : message.result;
+            ? showStart ? `Ready — ${readyPlayers.length}/${requiredPlayers.length} players ready` :
+                'Ready — waiting for the host' : message.result;
         $('battle-countdown').innerText = message.countdown || '';
         $('battle-countdown').classList.toggle('hidden', !message.countdown);
         clashResult.style.color = message.color;
         battleRollsEl.innerHTML = message.rolls;
-        btnStartBattle.classList.add('hidden');
-        btnProceedBattle.classList.add('hidden');
+        btnStartBattle.classList.toggle('hidden', !showStart);
+        btnProceedBattle.classList.toggle('hidden', !showProceed);
+        btnStartBattle.disabled = !showStart || readyPlayers.includes(m.myIndex);
+        btnProceedBattle.disabled = !showProceed || Boolean(gameState.pendingCapture) ||
+            readyPlayers.includes(m.myIndex);
+        btnStartBattle.innerText = `▶ Start (${readyPlayers.length}/${requiredPlayers.length})`;
+        btnProceedBattle.innerText = `Proceed → (${readyPlayers.length}/${requiredPlayers.length})`;
+        btnStartBattle.onclick = showStart
+            ? () => requestBattleProgress('start', message.progressId) : null;
+        btnProceedBattle.onclick = showProceed
+            ? () => requestBattleProgress('proceed', message.progressId) : null;
         if (message.visible) {
             clashOverlay.classList.remove('hidden');
             if (message.target) {
@@ -2654,9 +2855,12 @@ const Multiplayer = (() => {
     });
     function updateProvinceSizeOption() {
         const legacy = $('mp-province-distribution').value === 'legacy';
+        const irregular = $('mp-map-shape')?.value === 'irregular-mainland';
         $('mp-province-size-variety').disabled = legacy;
         const [minimum, maximum] = getProvinceSizeRange(m.boardSize, $('mp-province-size-variety').value);
-        $('mp-province-size-range').innerText = legacy
+        $('mp-province-size-range').innerText = irregular
+            ? `16 connected provinces, with ${legacy ? 'nearly equal sizes' : 'size limits'} scaled to the remaining land.`
+            : legacy
             ? 'Legacy keeps its existing equal-sized grid.'
             : `${minimum === maximum ? minimum : `${minimum}-${maximum}`} cells per province (16 provinces).`;
     }
@@ -2673,6 +2877,25 @@ const Multiplayer = (() => {
     });
     $('mp-resource-mode').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-rivers').addEventListener('change', () => invalidateLobbyMapPreview());
+    function updateSeaOption() {
+        if ($('mp-sea-shape')) $('mp-sea-shape').disabled = !$('mp-sea-enabled')?.checked;
+    }
+    ['mp-sea-enabled', 'mp-sea-shape'].forEach(id => {
+        $('mp-sea-enabled') && $(id)?.addEventListener('change', () => {
+            updateSeaOption();
+            invalidateLobbyMapPreview();
+        });
+        $('mp-map-shape')?.addEventListener('change', () => {
+            if (m.setupBoard) {
+                m.setupBoard = null;
+                m.setupMap = null;
+                toast('Mainland style changed. Please configure custom placement again.');
+            }
+            updateProvinceSizeOption();
+            invalidateLobbyMapPreview();
+        });
+    });
+    updateSeaOption();
     $('mp-resource-balance').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-resource-capitals').addEventListener('change', () => invalidateLobbyMapPreview());
     $('btn-menu').addEventListener('click', leaveToMenu);
@@ -2735,6 +2958,7 @@ const Multiplayer = (() => {
         requestMercenaryAction,
         requestLuckyCard,
         requestBattleLuckyCard,
+        requestBattleProgress,
         requestCaptureDecision,
         requestDiplomacy,
         requestResourceTrade,

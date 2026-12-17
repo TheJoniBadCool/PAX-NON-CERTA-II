@@ -1,5 +1,7 @@
 function renderPlanArrows() {
-    planArrowsEl.setAttribute('viewBox', `0 0 ${gameState.boardSize} ${gameState.boardSize}`);
+    const map = getTerritoryMap();
+    const bounds = map.bounds || { left: 0, top: 0, width: map.size, height: map.size };
+    planArrowsEl.setAttribute('viewBox', `${bounds.left} ${bounds.top} ${bounds.width} ${bounds.height}`);
     const allMoves = getAllPlannedMoves();
     const colors = {
         green: '#22c55e',

@@ -1,4 +1,5 @@
         const gameState = new GameState();
+        let activeBattleProgressId = null;
         let pendingBoardLuckyCard = null;
         const luckyPlayerTypes = ['burglar', 'immobilize', 'intercept', 'expose-ambition', 'steal-mission-plans', 'spy-plans'];
         const luckyBoardTypes = ['builders-tax-cut', 'blacksmith-gift', 'rebel-pawn', 'bishop-invisibility', 'watchtower', 'sabotage', 'harass', 'force-march'];
@@ -129,6 +130,15 @@
         let battleCountdownTimeout = null;
         let battleCountdownStage = null;
         let battleResolutionTimeout = null;
+        let automaticProceedAction = null;
+
+        function runBattleProgressAction(stage, progressId, action) {
+            if (gameState.multiplayer && Multiplayer.isHost()) {
+                Multiplayer.requestBattleProgress(stage, progressId, action);
+                return;
+            }
+            action();
+        }
 
         function stopBattleCountdown() {
             clearTimeout(battleCountdownTimeout);
@@ -144,6 +154,8 @@
             battleResolutionTimeout = null;
             btnStartBattle.onclick = null;
             btnProceedBattle.onclick = null;
+            automaticProceedAction = null;
+            activeBattleProgressId = null;
         }
 
         function runBattleCountdown(stage, action) {
@@ -165,15 +177,16 @@
             tick();
         }
 
-        function prepareAutomaticBattle() {
+        function prepareAutomaticBattle(action = null) {
             if (!gameState.autoBattles) return;
-            btnStartBattle.classList.add('hidden');
-            runBattleCountdown('start', () => btnStartBattle.onclick());
+            if (!gameState.multiplayer) btnStartBattle.classList.add('hidden');
+            runBattleCountdown('start', action || (() => btnStartBattle.onclick()));
         }
 
-        function prepareAutomaticProceed() {
+        function prepareAutomaticProceed(action = null) {
+            if (action) automaticProceedAction = action;
             if (!gameState.autoBattles) return;
-            btnProceedBattle.classList.add('hidden');
+            if (!gameState.multiplayer) btnProceedBattle.classList.add('hidden');
             stopBattleCountdown();
             battleCountdownStage = 'capture';
             battleCaptureChoicesUpdated();
@@ -186,7 +199,8 @@
                 battleCountdown.classList.remove('hidden');
                 return;
             }
-            runBattleCountdown('proceed', () => btnProceedBattle.onclick());
+            runBattleCountdown('proceed',
+                automaticProceedAction || (() => btnProceedBattle.onclick()));
         }
         const mergePrompt = document.getElementById('merge-prompt');
         const mergePromptText = document.getElementById('merge-prompt-text');
@@ -423,7 +437,7 @@
                 const square = button.closest('.square');
                 if (square) {
                     const index = Array.prototype.indexOf.call(boardEl.children, square);
-                    handleSquareClick(Math.floor(index / gameState.boardSize), index % gameState.boardSize);
+                    handleSquareClick(...territoryIdToRef(index));
                 }
                 return;
             }
@@ -499,8 +513,9 @@
             const boardRect = boardEl.getBoundingClientRect();
             const connectorRect = battleConnector.getBoundingClientRect();
             const target = getTerritoryCenter(battleTargetSquare);
-            const targetX = ((boardRect.left + boardRect.width * target.x / gameState.boardSize - connectorRect.left) / connectorRect.width) * 100;
-            const targetY = ((boardRect.top + boardRect.height * target.y / gameState.boardSize - connectorRect.top) / connectorRect.height) * 100;
+            const bounds = getTerritoryMap().bounds;
+            const targetX = ((boardRect.left + boardRect.width * (target.x - bounds.left) / bounds.width - connectorRect.left) / connectorRect.width) * 100;
+            const targetY = ((boardRect.top + boardRect.height * (target.y - bounds.top) / bounds.height - connectorRect.top) / connectorRect.height) * 100;
             const windowRect = battleWindow.getBoundingClientRect();
             const windowLeft = ((windowRect.left - connectorRect.left) / connectorRect.width) * 100;
             const windowRight = ((windowRect.right - connectorRect.left) / connectorRect.width) * 100;
@@ -677,17 +692,20 @@
                 };
                 const token = document.createElement('div');
                 token.className = `${getPieceClass(sourcePiece)} movement-token`;
-                const squareSize = 100 / gameState.boardSize;
+                const bounds = getTerritoryMap().bounds;
+                const squareSize = 100 / bounds.width;
                 token.style.width = `${squareSize}%`;
                 token.style.height = `${squareSize}%`;
                 const from = getTerritoryCenter(move.from), to = getTerritoryCenter(move.to);
-                token.style.left = `${from.x * squareSize - squareSize / 2}%`;
-                token.style.top = `${from.y * squareSize - squareSize / 2}%`;
+                token.style.left = `${(from.x - bounds.left) * squareSize - squareSize / 2}%`;
+                token.style.top = `${(from.y - bounds.top) * squareSize - squareSize / 2}%`;
                 token.style.setProperty('--move-x', `${(to.x - from.x) * 100}%`);
                 token.style.setProperty('--move-y', `${(to.y - from.y) * 100}%`);
                 token.style.transitionDelay = `${Math.min(tokens.length * 35, 140)}ms`;
                 token.style.boxShadow = `0 0 14px ${colors[kind]}`;
-                token.innerHTML = PIECE_SVGS[sourcePiece.type];
+                const transit = getPieceContents(sourcePiece).find(isRiverTransitioning)?.riverTransit;
+                token.innerHTML = (transit ? getRiverTransitionIcon(transit.phase) : null) ||
+                    (isWaterBiome(getBiome(...move.from)) ? PIECE_SVGS.boat : PIECE_SVGS[sourcePiece.type]);
                 const captive = getPieceContents(sourcePiece).find(isPrisoner);
                 if (captive) token.innerHTML += prisonerChain(captive);
                 const mercenary = getPieceContents(sourcePiece).find(isMercenary);
@@ -810,6 +828,13 @@
                 : document.getElementById('mp-province-distribution').value;
             gameState.provinceSizeVariety = setupMap ? setupMap.provinceSizeVariety || 'same'
                 : document.getElementById('mp-province-size-variety').value;
+            gameState.seaEnabled = setupMap ? setupMap.seaEnabled ?? false
+                : document.getElementById('mp-sea-enabled').checked;
+            gameState.seaShape = setupMap ? setupMap.seaShape || 'island'
+                : document.getElementById('mp-sea-shape').value;
+            gameState.mapShape = setupMap ? setupMap.mapShape || 'square'
+                : setupBoard ? 'square' : document.getElementById('mp-map-shape').value || 'square';
+            document.getElementById('custom-map-shape').value = gameState.mapShape;
             if (setupBoard) gameState.boardSize = setupBoard.length;
             gameState.customSetupBoard = setupBoard || createEmptySetupBoard();
             gameState.nextUnitSequence = Array(PLAYERS.length).fill(1);
@@ -830,6 +855,7 @@
                 setupMap?.mapSeed || document.getElementById('mp-map-seed').value.trim() || createRandomMapSeed();
             customSetupStatusEl.innerText = 'Sandbox: place any pieces, paint terrain, and add resources with custom probabilities.';
             renderCustomSetupPlayers();
+            initializeCustomSeaSettings(setupMap, Boolean(setupBoard));
             invalidateCustomMapPreview();
             if (setupMap) {
                 ensureCustomMap(setupMap);
@@ -842,7 +868,7 @@
 
         function confirmCustomSetup() {
             ensureCustomMap();
-            refreshCustomMapPreview();
+            if (refreshCustomMapPreview() === false) return;
             const gateError = getInvalidCastleGateMessage(customMapPreview.starting.board);
             if (gateError) {
                 customSetupStatusEl.innerText = gateError;
@@ -857,6 +883,9 @@
                 boardSize: gameState.boardSize,
                 provinceDistribution: gameState.provinceDistribution,
                 provinceSizeVariety: gameState.provinceSizeVariety,
+                seaEnabled: gameState.seaEnabled,
+                seaShape: gameState.seaShape,
+                mapShape: gameState.mapShape,
                 progression: gameState.progressionMode,
                 resources: gameState.resourceMode,
                 resourceBalance: gameState.resourceBalance,
@@ -885,12 +914,18 @@
             const seedInput = document.getElementById('custom-map-seed');
             const seed = seedInput.value.trim() || createRandomMapSeed();
             seedInput.value = seed;
+            const geometry = getTerritoryMap(gameState.boardSize, seed, gameState.provinceDistribution || 'legacy',
+                gameState.provinceSizeVariety || 'same', false, gameState.seaShape || 'island', gameState.mapShape || 'square');
             const starting = createStartingBoard(gameState.activePlayers, gameState.boardSize,
                 seed, gameState.customSetupBoard, gameState.progressionMode, gameState.resourceMode,
                 gameState.resourceBalance, gameState.resourceCapitals, map || {
-                    biomes: Array.from({ length: gameState.boardSize }, () =>
-                        Array(gameState.boardSize).fill('plains')),
-                    provinceResources: Array.from({ length: 16 }, () => [])
+                    biomes: Array.from({ length: gameState.boardSize }, (_, r) =>
+                        Array.from({ length: gameState.boardSize }, (_, c) =>
+                            geometry.provinceCells[r * gameState.boardSize + c] < 0 ? 'sea' : 'plains')),
+                    provinceResources: Array.from({ length: 16 }, () => []),
+                    seaEnabled: gameState.seaEnabled, seaShape: gameState.seaShape,
+                    mapShape: gameState.mapShape, mapSeed: seed,
+                    provinceDistribution: gameState.provinceDistribution, provinceSizeVariety: gameState.provinceSizeVariety
                 });
             starting.provinceResources = starting.provinceResources.map((entry, province) =>
                 getProvinceResources(starting.provinceResources, province).map(resource => {
@@ -905,6 +940,12 @@
         function refreshCustomMapPreview() {
             if (customMapPreview) {
                 const seed = document.getElementById('custom-map-seed').value.trim();
+                if (seed !== customMapPreview.seed && gameState.mapShape === 'irregular-mainland') {
+                    document.getElementById('custom-map-preview-status').innerText =
+                        'Generate a new map for the changed seed before editing, saving, or confirming.';
+                    btnConfirmCustomSetup.disabled = true;
+                    return false;
+                }
                 if (seed !== customMapPreview.seed && gameState.provinceDistribution === 'realistic') {
                     const map = getTerritoryMap(gameState.boardSize, seed);
                     const resources = Array.from({ length: 16 }, () => []);
@@ -930,6 +971,7 @@
             }
             renderCustomSetupBoard();
             updateCustomMapPreviewControls();
+            return true;
         }
 
         function generateCustomMapPreview() {
@@ -945,7 +987,8 @@
                     gameState.progressionMode, gameState.resourceMode, gameState.resourceBalance,
                     gameState.resourceCapitals, null, gameState.startingPosition, gameState.startingArmy,
                     gameState.startingProvinceCount, gameState.provinceDistribution,
-                    gameState.provinceSizeVariety, gameState.riversEnabled);
+                    gameState.provinceSizeVariety, gameState.riversEnabled,
+                    gameState.seaEnabled, gameState.seaShape, gameState.mapShape);
             } catch (error) {
                 if (!(error instanceof ResourceBalanceError || error instanceof ProvinceGenerationError)) throw error;
                 document.getElementById('custom-map-preview-status').innerText = error.message;
@@ -1925,6 +1968,7 @@
                 tradeRequestModal.classList.add('hidden');
             }
         });
+        document.getElementById('resource-trade-form').addEventListener('click', stepResourceTradeAmount);
         document.getElementById('resource-trade-form').addEventListener('input', updateResourceTradeAvailability);
         document.getElementById('resource-trade-form').addEventListener('submit', async event => {
             event.preventDefault();
@@ -2468,7 +2512,7 @@
                     ).join(' + ');
                     logAction(getBiome(targetR, targetC) === 'forest'
                         ? `🔗 <b>MERGE</b> in a forest for ${PLAYERS[mergedPlayer - 1].name}.`
-                        : !isPubliclyVisiblePiece(gameState.board[targetR][targetC], [[targetR, targetC]])
+                        : !isPubliclyVisiblePiece(getPieceAt(targetR, targetC, mergedPlayer), [[targetR, targetC]])
                             ? `🔗 <b>MERGE</b> in fog of war for ${getPlayerInfo(mergedPlayer).name}.`
                         :                         `🔗 <b>MERGE</b> at ${coordsToNotation(targetR, targetC)}: ${sourceLabels} became a <b>${getPieceLabel(mergedType)} x${mergedContents.length}</b> for ${getPlayerInfo(mergedPlayer).name}.`);
                     resolve();
@@ -2479,6 +2523,7 @@
                 setBattleTarget(group);
                 renderBattleCandidates(group);
                 const battleId = openBattleLuckyCardWindow(group);
+                activeBattleProgressId = battleId;
                 battleRollsEl.innerHTML = '';
                 let activeCandidateData = getBattleCandidateData(group);
                 cancelBattleMovementPaths(group.candidates);
@@ -2488,9 +2533,12 @@
                 clashResult.innerText = "Ready";
                 clashResult.style.color = "#f59e0b";
                 btnStartBattle.classList.remove('hidden');
+                btnStartBattle.disabled = false;
+                btnStartBattle.innerText = '▶ Start';
                 btnProceedBattle.classList.add('hidden');
 
-                btnStartBattle.onclick = () => {
+                const startBattle = () => {
+                    stopBattleCountdown();
                     btnStartBattle.onclick = null;
                     if (gameState.pendingBattle?.id === battleId) gameState.pendingBattle.started = true;
                     renderBattleLuckyCards(null, null, []);
@@ -2646,15 +2694,16 @@
                             transferStoredUnitResources([survivor.player], unit)));
                         recordDeadPieces(gameState, [...candidateResults.values()].flatMap(result => result.casualties));
                         const capturedUnits = [...candidateResults.values()].flatMap(result => result.captured);
+                        // Other planned movements may leave an enemy on this square until a later battle.
                         if (survivor.player === REBEL_PLAYER_ID) {
-                            addRebelCaptives(capturedUnits, destination);
+                            addRebelCaptives(capturedUnits, destination, true);
                         } else {
                             beginCaptureChoices(survivor.player,
                                 capturedUnits.filter(unit => unit.player !== REBEL_PLAYER_ID || isPrisoner(unit))
                                     .map(unit => unit.player === REBEL_PLAYER_ID
                                         ? { ...unit, player: unit.originalPlayer ?? unit.player }
                                         : unit),
-                                destination);
+                                destination, null, true);
                         }
                         renderCaptureChoices();
                         renderRetreatTable();
@@ -2677,11 +2726,17 @@
                         ).join(' vs ');
                         logAction(`⚔️ <b>COLLISION RESULT</b> (${candDesc}): <b>P${survivor.player} (${survivorPlayer.name})</b> survived · 💀 ${casualtyCount} casualties · ⛓ ${capturedUnits.length} captured · ↩️ ${retreatCount} retreating.`);
                         btnProceedBattle.classList.remove('hidden');
-                        prepareAutomaticProceed();
+                        btnProceedBattle.disabled = false;
+                        btnProceedBattle.innerText = 'Proceed →';
+                        prepareAutomaticProceed(proceedBattle);
                     }, captureOnly ? 0 : 1000);
                 };
+                btnStartBattle.onclick = () =>
+                    runBattleProgressAction('start', battleId, startBattle);
 
-                btnProceedBattle.onclick = () => {
+                const proceedBattle = () => {
+                    stopBattleCountdown();
+                    automaticProceedAction = null;
                     if (gameState.pendingCapture) return;
                     if (group.type === 'SWAP' && group.survivor) {
                         const winner = group.survivor;
@@ -2690,7 +2745,9 @@
                             ...winner,
                             pieceId: piece.id,
                             pieceType: piece.type,
-                            contents: getPieceContents(piece)
+                            contents: getPieceContents(piece),
+                            from: [...winner.to],
+                            isUnmerge: false
                         } : null;
                     }
                     clashOverlay.classList.add('hidden');
@@ -2700,10 +2757,13 @@
                     btnStartBattle.onclick = null;
                     btnProceedBattle.onclick = null;
                     closeBattleLuckyCardWindow(battleId);
+                    activeBattleProgressId = null;
                     resolve();
                 };
-                if (gameState.autoBattles) prepareAutomaticBattle();
-                else if (captureOnly) btnStartBattle.onclick();
+                btnProceedBattle.onclick = () =>
+                    runBattleProgressAction('proceed', battleId, proceedBattle);
+                if (gameState.autoBattles) prepareAutomaticBattle(startBattle);
+                else if (captureOnly) startBattle();
             });
         }
 
@@ -2728,13 +2788,17 @@
                 setBattleTarget(group);
                 renderBattleCandidates(group);
                 const battleId = openBattleLuckyCardWindow(group);
+                activeBattleProgressId = battleId;
                 battleRollsEl.innerHTML = '';
                 clashResult.innerText = "Ready";
                 clashResult.style.color = "#f59e0b";
                 btnStartBattle.classList.remove('hidden');
+                btnStartBattle.disabled = false;
+                btnStartBattle.innerText = '▶ Start';
                 btnProceedBattle.classList.add('hidden');
 
-                btnStartBattle.onclick = () => {
+                const startBattle = () => {
+                    stopBattleCountdown();
                     btnStartBattle.onclick = null;
                     if (gameState.pendingBattle?.id === battleId) gameState.pendingBattle.started = true;
                     renderBattleLuckyCards(null, null, []);
@@ -2847,9 +2911,9 @@
                         const capturedUnits = [...candidateResults.values()].flatMap(result => result.captured);
                         const captureDestination = survivor.isSallyAttacker ? survivor.from : group.targetSquare;
                         if (survivor.player === REBEL_PLAYER_ID) {
-                            addRebelCaptives(capturedUnits, captureDestination);
+                            addRebelCaptives(capturedUnits, captureDestination, true);
                         } else {
-                            beginCaptureChoices(survivor.player, capturedUnits, captureDestination);
+                            beginCaptureChoices(survivor.player, capturedUnits, captureDestination, null, true);
                         }
                         renderCaptureChoices();
                         renderBattleCandidates(group, candidateResults, new Set(), battleDisplayData);
@@ -2862,15 +2926,22 @@
                         logAction(`⚔️ <b>SALLY OUT</b> at ${coordsToNotation(...group.targetSquare)}: ` +
                             `<b>P${survivor.player} (${winnerPlayer.name})</b> won · 💀 ${casualtyCount} casualties.`);
                         btnProceedBattle.classList.remove('hidden');
-                        prepareAutomaticProceed();
+                        btnProceedBattle.disabled = false;
+                        btnProceedBattle.innerText = 'Proceed →';
+                        prepareAutomaticProceed(proceedBattle);
                     }, captureOnly ? 0 : 1000);
                 };
+                btnStartBattle.onclick = () =>
+                    runBattleProgressAction('start', battleId, startBattle);
 
-                btnProceedBattle.onclick = () => {
+                const proceedBattle = () => {
+                    stopBattleCountdown();
+                    automaticProceedAction = null;
                     if (gameState.pendingCapture) return;
                     clashOverlay.classList.add('hidden');
                     clearBattleTarget();
                     closeBattleLuckyCardWindow(battleId);
+                    activeBattleProgressId = null;
                     document.getElementById('battle-field-container').innerHTML = '';
                     battleRollsEl.innerHTML = '';
                     btnStartBattle.onclick = null;
@@ -2878,8 +2949,10 @@
                     syncSieges();
                     resolve();
                 };
-                if (gameState.autoBattles) prepareAutomaticBattle();
-                else if (captureOnly) btnStartBattle.onclick();
+                btnProceedBattle.onclick = () =>
+                    runBattleProgressAction('proceed', battleId, proceedBattle);
+                if (gameState.autoBattles) prepareAutomaticBattle(startBattle);
+                else if (captureOnly) startBattle();
             });
         }
 
@@ -2922,6 +2995,36 @@
         });
         btnConfirmCustomSetup.addEventListener('click', confirmCustomSetup);
         document.getElementById('btn-custom-generate-map').addEventListener('click', generateCustomMapPreview);
+        document.getElementById('custom-map-shape').addEventListener('change', event => {
+            const previous = gameState.mapShape;
+            const shape = event.target.value;
+            const seed = document.getElementById('custom-map-seed').value.trim();
+            let map;
+            try {
+                map = getTerritoryMap(gameState.boardSize, seed, gameState.provinceDistribution,
+                    gameState.provinceSizeVariety, false, gameState.seaShape, shape);
+            } catch (error) {
+                if (!(error instanceof ProvinceGenerationError)) throw error;
+                event.target.value = previous;
+                customSetupStatusEl.innerText = error.message;
+                return;
+            }
+            if (gameState.customSetupBoard.some((row, r) =>
+                row.some((piece, c) => piece && map.provinceCells[r * gameState.boardSize + c] < 0))) {
+                event.target.value = previous;
+                customSetupStatusEl.innerText = 'Remove pieces from the new sea territories before changing mainland style.';
+                return;
+            }
+            if (customMapPreview && !window.confirm('Changing mainland style replaces terrain and resources. Keep your pieces?')) {
+                event.target.value = previous;
+                return;
+            }
+            gameState.mapShape = shape;
+            invalidateCustomMapPreview();
+            ensureCustomMap();
+            refreshCustomMapPreview();
+            customSetupStatusEl.innerText = 'Mainland style updated. Sea territories are read-only.';
+        });
         const updateCustomMapSeed = () => {
             document.getElementById('mp-map-seed').value = document.getElementById('custom-map-seed').value;
             refreshCustomMapPreview();

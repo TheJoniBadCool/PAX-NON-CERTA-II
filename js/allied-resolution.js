@@ -1,5 +1,5 @@
 function addSharedSquareConflicts(groups, moves) {
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         const remaining = getSquarePieces(square).filter(piece => !moves.some(move =>
             !move.invalid && !move.isUnmerge && !move.siegeStart && !move.sallyOut && !move.siegeCancel &&
             move.pieceId === piece.id));
@@ -77,6 +77,7 @@ function fightAlliedSides(sides, square) {
         candidates: sides.map(makeAlliedBattleCandidate)
     };
     const battleId = openBattleLuckyCardWindow(group);
+    activeBattleProgressId = battleId;
     let data = getBattleCandidateData(group);
     const captureOnly = data.filter(entry => entry.combatContents.length).length === 1;
     return new Promise(resolve => {
@@ -87,8 +88,11 @@ function fightAlliedSides(sides, square) {
         clashResult.innerText = 'Ready';
         btnProceedBattle.disabled = false;
         btnStartBattle.classList.remove('hidden');
+        btnStartBattle.disabled = false;
+        btnStartBattle.innerText = '▶ Start';
         btnProceedBattle.classList.add('hidden');
-        btnStartBattle.onclick = () => {
+        const startBattle = () => {
+            stopBattleCountdown();
             btnStartBattle.onclick = null;
             if (gameState.pendingBattle?.id === battleId) gameState.pendingBattle.started = true;
             renderBattleLuckyCards(null, null, []);
@@ -127,11 +131,16 @@ function fightAlliedSides(sides, square) {
             recordDeadPieces(gameState, [...results.values()].flatMap(result => result.casualties));
             logAction(`Allied battle: ${sides[winner].map(army => `P${army.player}`).join(' & ')} won.`);
             btnProceedBattle.classList.remove('hidden');
-            btnProceedBattle.onclick = () => {
+            btnProceedBattle.disabled = false;
+            btnProceedBattle.innerText = 'Proceed →';
+            const proceedBattle = () => {
+                stopBattleCountdown();
+                automaticProceedAction = null;
                 btnProceedBattle.onclick = null;
                 clashOverlay.classList.add('hidden');
                 clearBattleTarget();
                 closeBattleLuckyCardWindow(battleId);
+                activeBattleProgressId = null;
                 resolve({
                     winners: sides[winner], losers: sides[1 - winner],
                     winnerResult: results.get(group.candidates[winner].pieceId),
@@ -139,10 +148,14 @@ function fightAlliedSides(sides, square) {
                     leader: group.candidates[winner].player
                 });
             };
-            prepareAutomaticProceed();
+            btnProceedBattle.onclick = () =>
+                runBattleProgressAction('proceed', battleId, proceedBattle);
+            prepareAutomaticProceed(proceedBattle);
         };
-        if (gameState.autoBattles) prepareAutomaticBattle();
-        else if (captureOnly) btnStartBattle.onclick();
+        btnStartBattle.onclick = () =>
+            runBattleProgressAction('start', battleId, startBattle);
+        if (gameState.autoBattles) prepareAutomaticBattle(startBattle);
+        else if (captureOnly) startBattle();
     });
 }
 
@@ -339,16 +352,25 @@ async function resolveAlliedEncounter(group) {
         renderCaptureChoices();
         renderBoard();
         if (gameState.pendingCapture) await new Promise(resolve => {
+            const progressId = `capture-${gameState.pendingCapture.id}`;
+            activeBattleProgressId = progressId;
             clashOverlay.classList.remove('hidden');
             btnStartBattle.classList.add('hidden');
             btnProceedBattle.classList.remove('hidden');
-            btnProceedBattle.onclick = () => {
+            btnProceedBattle.disabled = false;
+            btnProceedBattle.innerText = 'Proceed →';
+            const proceedCaptures = () => {
+                stopBattleCountdown();
+                automaticProceedAction = null;
                 if (gameState.pendingCapture) return;
                 btnProceedBattle.onclick = null;
                 clashOverlay.classList.add('hidden');
+                activeBattleProgressId = null;
                 resolve();
             };
-            prepareAutomaticProceed();
+            btnProceedBattle.onclick = () =>
+                runBattleProgressAction('proceed', progressId, proceedCaptures);
+            prepareAutomaticProceed(proceedCaptures);
         });
     }
     for (const army of armies) {

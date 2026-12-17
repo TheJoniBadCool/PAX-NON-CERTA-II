@@ -11,17 +11,17 @@ function pieceContainsPawn(piece) {
 }
 
 function findRiverStack(predicate) {
-    return gameState.board.some((row, r) => row.some((square, c) =>
-        gameState.biomes?.[r]?.[c] === 'river' &&
+    return getBoardRows().some((row, r) => row.some((square, c) =>
+        isWaterBiome(getBiome(r, c)) &&
         getSquarePieces(square).some(predicate)));
 }
 
 function isRiverEmbarkation(from, to) {
-    return getBiome(...from) !== 'river' && getBiome(...to) === 'river';
+    return !isWaterBiome(getBiome(...from)) && isWaterBiome(getBiome(...to));
 }
 
 function isRiverDisembarkation(from, to) {
-    return getBiome(...from) === 'river' && getBiome(...to) !== 'river';
+    return isWaterBiome(getBiome(...from)) && !isWaterBiome(getBiome(...to));
 }
 
 function startRiverTransition(contents, phase, boatId, destination = null) {
@@ -35,13 +35,13 @@ function startRiverTransition(contents, phase, boatId, destination = null) {
 
 function getRiverDepartures() {
     const departures = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+    getBoardRows().forEach((row, r) => row.forEach((square, c) =>
         getSquarePieces(square).forEach(piece => {
             const transit = getPieceContents(piece).find(isRiverTransitioning)?.riverTransit;
             if (!transit || transit.phase !== 'embarking' || transit.readyRound > gameState.round ||
                 isPlayerImmobilized(piece.player) || isEliminatedPiece(piece)) return;
             const to = transit.destination;
-            if (!Array.isArray(to) || getBiome(...to) !== 'river' ||
+            if (!Array.isArray(to) || !isValidTerritoryReference(to) || !isWaterBiome(getBiome(...to)) ||
                 !getAdjacentMoves(r, c).some(([rr, cc]) => rr === to[0] && cc === to[1])) {
                 logAction(`P${piece.player}'s boat cannot embark: its river destination is no longer reachable.`);
                 return;
@@ -56,7 +56,7 @@ function getRiverDepartures() {
 }
 
 function finishRiverDisembarkations() {
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         const pieces = getSquarePieces(square);
         pieces.forEach(piece => getPieceContents(piece).forEach(unit => {
             if (unit.riverTransit?.phase === 'arrival' &&
@@ -95,7 +95,7 @@ function canMoveWholePiece(piece, plans = gameState.plans[piece.player - 1],
 function canMoveHeldUnit(unit, plans = gameState.plans.flat()) {
     return !isPlayerImmobilized(unit.prisonerOf ?? unit.player) &&
         !isRiverTransitioning(unit) &&
-        !gameState.board.some(row => row.some(square => getSquarePieces(square).some(piece => {
+        !getBoardRows().some(row => row.some(square => getSquarePieces(square).some(piece => {
             const contents = getPieceContents(piece);
             return contents.some(other => other.id === unit.id) && contents.some(isRiverTransitioning);
         }))) &&
@@ -148,7 +148,7 @@ function getValidMovesForPiece(r, c, pieceId = null) {
     const currentPlans = gameState.plans[gameState.turnIndex];
 
     for (const [tr, tc] of getAdjacentMoves(r, c)) {
-        if (tr >= 0 && tr < gameState.boardSize && tc >= 0 && tc < gameState.boardSize) {
+        if (isValidTerritoryReference([tr, tc])) {
             if (!isPassableSquare(tr, tc)) continue;
             if (!isTowerGateMove([r, c], [tr, tc])) continue;
             const targetPiece = getVisiblePiece(tr, tc, activePlayerId);

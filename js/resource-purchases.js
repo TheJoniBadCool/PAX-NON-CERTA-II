@@ -16,18 +16,18 @@ const PAWN_PURCHASE_OPTIONS = {
 const LUCKY_CARD_CATEGORIES = {
     military: {
         label: 'Military',
-        cost: { gold: 2, metal: 1, horse: 1 },
+        cost: { gold: 1, metal: 1, horse: 1 },
         types: ['immobilize', 'bishop-invisibility', 'watchtower', 'force-march', 'prisoner-release',
             'rally-home', 'harass', 'ambush-ward', 'highground-ward', 'inspiring-speech']
     },
     intrigue: {
         label: 'Diplomacy / Intrigue',
-        cost: { gold: 3, food: 1 },
+        cost: { gold: 1, food: 2 },
         types: ['rebel-pawn', 'sabotage', 'expose-ambition', 'steal-mission-plans', 'spy-plans', 'intercept']
     },
     resources: {
         label: 'Resources / Upgrades',
-        cost: { gold: 2, wood: 1, stone: 1 },
+        cost: { gold: 1, wood: 1, stone: 1 },
         types: ['steal', 'burglar', 'harvest', 'blacksmith-gift', 'builders-tax-cut']
     }
 };
@@ -167,7 +167,7 @@ function getBishopStackTargets(player) {
     if (!Number.isInteger(player) || player < 1 || player > PLAYERS.length ||
         !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
     const targets = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
             if (piece.player !== player) return;
             getCombatContents(piece).filter(unit => getUnitType(unit) === 'b')
@@ -185,7 +185,7 @@ function pieceHasRestingUnits(piece, plans = gameState.plans[piece.player - 1] |
 function getForceMarchTargets(player) {
     if (!isPawnRestTurn() || isPlayerImmobilized(player)) return [];
     const targets = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
             if (piece.player === player && piece.type !== 'r' && pieceHasRestingUnits(piece) &&
                 !getForceMarchToken(player, piece.id) && !getSiegeAtSquare([r, c]) &&
@@ -217,7 +217,7 @@ function getBoardLuckyCardTargets(player, type) {
     if (type === 'watchtower' || type === 'sabotage') {
         const owners = type === 'sabotage' ? getProvinceOwners(gameState.board) : null;
         const targets = [];
-        gameState.board.forEach((row, r) => row.forEach((square, c) => {
+        (type === 'watchtower' ? getBoardRows() : gameState.board).forEach((row, r) => row.forEach((square, c) => {
             const province = getProvinceIndex(r, c, gameState.boardSize);
             const owner = owners?.[province];
             if (owners && (!owner || owner === player || !gameState.activePlayers[owner - 1] ||
@@ -261,7 +261,7 @@ function getPrisonerReleaseTargets(player) {
             }
         });
     };
-    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+    getBoardRows().forEach((row, r) => row.forEach((square, c) =>
         getSquarePieces(square).forEach(piece =>
             addPrisoners(piece.player, getPieceContents(piece), { piece, square: [r, c] }))));
     (gameState.retreating || []).forEach((entries, index) => entries.forEach(entry =>
@@ -282,7 +282,7 @@ function getHarassTargets(player) {
         !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
     const visibility = getFogVisibility(player);
     const targets = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
             if (piece.player < 1 || piece.player > PLAYERS.length || piece.player === player ||
                 !gameState.activePlayers[piece.player - 1] || gameState.eliminated[piece.player - 1] ||
@@ -464,7 +464,7 @@ function useLuckyCard(player, cardId, target) {
         const match = typeof target === 'string' && /^(0|[1-9][0-9]*):(0|[1-9][0-9]*)$/.exec(target);
         const row = match ? Number(match[1]) : -1;
         const column = match ? Number(match[2]) : -1;
-        if (row < 0 || column < 0 || row >= gameState.boardSize || column >= gameState.boardSize) {
+        if (!isValidTerritoryReference([row, column])) {
             return 'Choose a square on the board for the Watchtower.';
         }
         gameState.watchtowers = (gameState.watchtowers || [])
@@ -650,7 +650,7 @@ function getPlayerUnitCount(player, type) {
     let count = 0;
     const countUnits = units => units.filter(unit =>
         (unit.originalPlayer ?? unit.player) === player && getUnitType(unit) === type && !isMercenary(unit)).length;
-    gameState.board.forEach(row => row.forEach(square => getSquarePieces(square).forEach(piece => {
+    getBoardRows().forEach(row => row.forEach(square => getSquarePieces(square).forEach(piece => {
         count += countUnits(getPieceContents(piece));
     })));
     (gameState.retreating?.[player - 1] || []).forEach(entry => {
@@ -760,7 +760,7 @@ function getNextRecruitmentIdentity(player, type) {
     const addNames = units => units.forEach(unit => {
         if (unit.name) names.add(unit.name);
     });
-    gameState.board.forEach(row => row.forEach(square => getSquarePieces(square).forEach(piece =>
+    getBoardRows().forEach(row => row.forEach(square => getSquarePieces(square).forEach(piece =>
         addNames(getPieceContents(piece)))));
     (gameState.retreating || []).flat().forEach(entry => addNames(entry.contents || []));
     (gameState.deadPieces || []).flat().forEach(unit => names.add(unit.name));

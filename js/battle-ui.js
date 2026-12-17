@@ -111,7 +111,7 @@ function renderBattleCandidateSummary(entry) {
     const player = getPlayerInfo(candidate.player);
     const stats = [
         battleStat('♟', entry.stackSize, `Stack ${entry.stackSize} counted units · ${entry.contents.map(getUnitDisplayName).join(', ')}`),
-        entry.sizeBonus ? battleStat('👥', `+${Math.round(entry.sizeBonus * 100)}%`, `Size advantage: +${Math.round(entry.sizeBonus * 100)}% · 1 − (smaller/larger) − 40% + ((larger − smaller − 1) × 5%); a counted army against zero counted opponents gets +100%`) : '',
+        entry.sizeBonus ? battleStat('👥', `+${Math.round(entry.sizeBonus * 100)}%`, `Size advantage: +${Math.round(entry.sizeBonus * 100)}% · max(0, max(0, 1 − (smaller/larger) − 25%) + ((larger − smaller) × 5%)); a counted army against zero counted opponents gets +100%`) : '',
         entry.experienceBonus ? battleStat('★', `+${Math.round(entry.experienceBonus * 100)}%`, `XP +${Math.round(entry.experienceBonus * 100)}% · +5% per level`) : '',
         entry.armourBonus ? battleStat('🛡', `+${Math.round(entry.armourBonus * 100)}%`, `Armour +${Math.round(entry.armourBonus * 100)}% · +5% per level`) : '',
         entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average per-unit penalty subtracted from total battle bonus; also reduces casualty strength`) : '',
@@ -229,7 +229,8 @@ function renderBattleField(entries, leftIndex, rightIndex, candidateResults = nu
         forest: ['🌲', 'Forest'],
         hill: ['⛰️', 'Hill'],
         mountain: ['🏔️', 'Mountain'],
-        river: ['🌊', 'River']
+        river: ['🌊', 'River'],
+        sea: ['🌊', 'Sea']
     };
     const biomeIcon = Object.hasOwn(biomeIcons, biome) ? biomeIcons[biome] : null;
     const terrainHasBeneficiary = sides.some(entry => entry.terrainBonus > 0);

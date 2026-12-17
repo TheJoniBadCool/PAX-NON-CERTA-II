@@ -3,6 +3,12 @@ function coordsToNotation(r, c) {
 }
 
 function getBiome(r, c) {
+    if (r === gameState.boardSize && gameState.seaEnabled &&
+        Number.isInteger(c) && c >= 0 && c < gameState.seaBoard.length) return 'sea';
+    if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || c < 0 ||
+        r >= gameState.boardSize || c >= gameState.boardSize) {
+        throw new Error(`Invalid territory reference: ${r},${c}`);
+    }
     return gameState.biomes?.[r]?.[c] || 'plains';
 }
 
@@ -14,6 +20,9 @@ function getFogVisibility(viewer = null) {
     const size = gameState.boardSize;
     const visible = Array.from({ length: size }, () =>
         Array(size).fill(gameState.phase === 'GAME_OVER'));
+    if (gameState.seaEnabled && gameState.seaBoard?.length) {
+        visible.push(Array(gameState.seaBoard.length).fill(gameState.phase === 'GAME_OVER'));
+    }
     if (gameState.phase === 'GAME_OVER') return visible;
     const baseViewers = viewer !== null ? [viewer] : [gameState.turnIndex + 1];
     const viewers = PLAYERS.map(player => player.id).filter(player =>
@@ -34,8 +43,14 @@ function getFogVisibility(viewer = null) {
             }));
         });
     }
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         if (gameState.fogSight !== 'small' && visibleProvinces[getProvinceIndex(r, c, size)]) visible[r][c] = true;
+        if (gameState.fogSight !== 'small' && r < size &&
+            viewers.includes(owners[getProvinceIndex(r, c, size)])) {
+            getTerritoriesInRange([r, c], 2, map).forEach(({ square: [rr, cc] }) => {
+                if (getBiome(rr, cc) === 'sea') visible[rr][cc] = true;
+            });
+        }
         const scouts = getSquarePieces(square).filter(piece => viewers.includes(piece.player));
         if (!scouts.length) return;
         const radius = Math.max(...scouts.map(piece => (gameState.fogSight === 'large' ? 2 : 1) +
@@ -162,7 +177,8 @@ function isTowerPiece(piece) {
 }
 
 function getProvinceIndex(r, c, boardSize, map = null) {
-    if (map || gameState.provinceDistribution === 'realistic') {
+    if (r < 0 || c < 0 || r >= boardSize || c >= boardSize) return -1;
+    if (map || gameState.provinceDistribution === 'realistic' || gameState.mapShape === 'irregular-mainland') {
         return (map || getTerritoryMap(boardSize)).provinceCells[r * boardSize + c];
     }
     return getLegacyProvinceIndex(r, c, boardSize);
@@ -179,7 +195,8 @@ function getProvinceOwners(board, map = null) {
     const owners = Array.from({ length: 16 }, () => new Set());
     board.forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
-            if (isTowerPiece(piece)) owners[getProvinceIndex(r, c, board.length, map)].add(piece.player);
+            const province = getProvinceIndex(r, c, board.length, map);
+            if (isTowerPiece(piece) && province >= 0) owners[province].add(piece.player);
         });
     }));
     return owners.map(players => {
@@ -359,7 +376,7 @@ function renderProvinceResource(square, r, c, resources, size, biomes = gameStat
 
 function getResourceBearingUnits(player = null) {
     const units = [];
-    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
             if (player !== null && piece.player !== player) return;
             getPieceContents(piece).forEach(unit => {

@@ -7,8 +7,34 @@ function getSquarePieces(square) {
     return Array.isArray(square) ? square : square ? [square] : [];
 }
 
+function getBoardRows(state = gameState) {
+    return state.seaEnabled && state.seaBoard?.length
+        ? [...state.board, state.seaBoard] : state.board;
+}
+
+function forEachTerritorySquare(callback, state = gameState) {
+    getBoardRows(state).forEach((row, r) => row.forEach((square, c) => callback(square, r, c)));
+}
+
+function getBoardSquare(r, c, state = gameState) {
+    return r === state.boardSize && state.seaEnabled
+        ? state.seaBoard?.[c] : state.board[r]?.[c];
+}
+
+function setBoardSquare(r, c, value, state = gameState) {
+    const row = r === state.boardSize && state.seaEnabled ? state.seaBoard : state.board[r];
+    if (!Number.isInteger(r) || !Number.isInteger(c) || c < 0 || !row || c >= row.length) {
+        throw new Error(`Invalid territory reference: ${r},${c}`);
+    }
+    row[c] = value;
+}
+
+function isWaterBiome(biome) {
+    return biome === 'river' || biome === 'sea';
+}
+
 function getPiecesAt(r, c) {
-    return getSquarePieces(gameState.board[r][c]);
+    return getSquarePieces(getBoardSquare(r, c));
 }
 
 function getPieceAt(r, c, player = null) {
@@ -21,7 +47,7 @@ function getPieceByIdAt(r, c, id) {
 }
 
 function setPiecesAt(r, c, pieces) {
-    gameState.board[r][c] = pieces.length > 1 ? pieces : pieces[0] || null;
+    setBoardSquare(r, c, pieces.length > 1 ? pieces : pieces[0] || null);
 }
 
 function removePieceAt(r, c, id) {
@@ -32,7 +58,7 @@ function putPieceAt(r, c, piece, origins = null) {
     const groups = new Map();
     getPieceContents(piece).forEach(unit => {
         const transit = unit.riverTransit;
-        const key = isRiverTransitioning(unit) && gameState.biomes?.[r]?.[c] !== 'river'
+        const key = isRiverTransitioning(unit) && !isWaterBiome(getBiome(r, c))
             ? transit.boatId : '';
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(unit);
@@ -52,7 +78,7 @@ function putPieceAt(r, c, piece, origins = null) {
     const retained = getPiecesAt(r, c).filter(other => {
         if (other.player !== piece.player) return true;
         const transit = getPieceContents(other).find(isRiverTransitioning)?.riverTransit;
-        const key = transit && gameState.biomes?.[r]?.[c] !== 'river' ? transit.boatId : '';
+        const key = transit && !isWaterBiome(getBiome(r, c)) ? transit.boatId : '';
         return !ids.has(other.id) && !kinds.has(key);
     });
     setPiecesAt(r, c, [...retained, ...replacements]);

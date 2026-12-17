@@ -2,12 +2,12 @@
 
 function isRiverBattle(group) {
     if (group.type === 'TARGET' && Array.isArray(group.targetSquare)) {
-        return getBiome(...group.targetSquare) === 'river';
+        return isWaterBiome(getBiome(...group.targetSquare));
     }
     return group.type === 'SWAP' && group.candidates.length > 0 &&
         group.candidates.every(candidate => Array.isArray(candidate.from) &&
             Array.isArray(candidate.to) &&
-            getBiome(...candidate.from) === 'river' && getBiome(...candidate.to) === 'river');
+            isWaterBiome(getBiome(...candidate.from)) && isWaterBiome(getBiome(...candidate.to)));
 }
 
 // Every attacker/defender unit pair adds its bonus independently.
@@ -90,8 +90,8 @@ function getBattleCandidateData(group) {
         const sizeBonus = stackSize > strongestOpponent
             ? strongestOpponent === 0
                 ? 1
-                : Math.max(0, 1 - (strongestOpponent / stackSize) - 0.4 +
-                    ((stackSize - strongestOpponent - 1) * 0.05))
+                : Math.max(0, Math.max(0, 1 - (strongestOpponent / stackSize) - 0.25) +
+                    ((stackSize - strongestOpponent) * 0.05))
             : 0;
         const bonuses = eliteLeague
             ? { win: 0, casualty: 0 }

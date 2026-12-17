@@ -39,7 +39,7 @@ function initializeObjectives(playerIndex = null) {
                 royals.set(unit.id, { id: unit.id, type: getUnitType(unit) });
             }
         };
-        gameState.board.flat().flatMap(getSquarePieces).forEach(piece =>
+        getBoardRows().flat().flatMap(getSquarePieces).forEach(piece =>
             getPieceContents(piece).forEach(add));
         gameState.retreating.forEach((entries, index) => entries.forEach(entry =>
             getPieceContents({ player: entry.player || index + 1, contents: entry.contents }).forEach(add)));
@@ -60,7 +60,10 @@ function initializeObjectives(playerIndex = null) {
             return types.has('k') && types.has('q');
         });
         const homewreckerChoice = () => ({ kind: 'homewrecker', targetPlayer: choose(opponents).id });
-        const pacifistChoice = () => ({ kind: 'pacifist', label: 'Pacifist: never attack another player' });
+        const pacifistChoice = () => ({
+            kind: 'pacifist',
+            label: 'Pacifist: never attack another player outside provinces you own'
+        });
         const choices = [
             () => ({ kind: 'expansionist', label: 'Expansionist: hold more provinces than any other player' }),
             () => {
@@ -138,9 +141,13 @@ function initializeObjectives(playerIndex = null) {
             objectives.reduce((score, objective) => score + (objective.completed ? objective.points : 0), 0));
 }
 
-function recordPacifistAttack(attacker, defender) {
+function recordPacifistAttack(attacker, defender, square) {
     if (attacker < 1 || attacker > PLAYERS.length || defender < 1 || defender > PLAYERS.length ||
         arePlayersFriendly(attacker, defender)) return;
+    if (!Array.isArray(square) || square.length !== 2 ||
+        !square.every(Number.isInteger) || getBoardSquare(...square) === undefined) return;
+    const province = getProvinceIndex(square[0], square[1], gameState.boardSize);
+    if (getProvinceOwners(gameState.board)[province] === attacker) return;
     gameState.objectives[attacker - 1].forEach(objective => {
         if (objective.kind === 'pacifist') objective.attackedPlayer = true;
     });
@@ -151,7 +158,8 @@ function recordPacifistBattle(group) {
     group.candidates.filter(candidate => !candidate.isStationary && getCombatContents(candidate).length)
         .forEach(attacker => group.candidates.filter(defender => defender.isStationary &&
             attacker.visibleTargetIds?.includes(defender.pieceId))
-            .forEach(defender => recordPacifistAttack(attacker.player, defender.player)));
+            .forEach(defender => recordPacifistAttack(
+                attacker.player, defender.player, group.targetSquare)));
 }
 
 function recordDefendorCastleLoss(player, castleId = null) {
@@ -243,7 +251,7 @@ function updateObjectiveScores() {
             }
         });
     };
-    gameState.board.flat().flatMap(getSquarePieces).forEach(piece => visit(piece, true));
+    getBoardRows().flat().flatMap(getSquarePieces).forEach(piece => visit(piece, true));
     gameState.retreating.forEach((entries, index) => entries.forEach(entry =>
         visit({ player: entry.player || index + 1, contents: entry.contents }, false)));
     const provinceOwners = getProvinceOwners(gameState.board);

@@ -30,7 +30,7 @@ function processRetreatsAtRoundStart() {
         ready.forEach(entry => {
             const nearby = getTerritoriesInRange(entry.battleSquare, 3)
                 .filter(({ square: [r, c], distance }) => distance > 0 &&
-                    !gameState.board[r][c] && isPassableSquare(r, c))
+                    getBoardSquare(r, c) === null && isPassableSquare(r, c))
                 .map(entry => entry.square);
             const safe = nearby.filter(([r, c]) => !hasEnemyAdjacent(r, c, entry.player));
             const choices = safe.length ? safe : nearby;
@@ -47,20 +47,20 @@ function processRetreatsAtRoundStart() {
             }));
             contents.forEach(unit => {
                 delete unit.riverTransit;
-                if (getBiome(r, c) === 'river') {
+                if (isWaterBiome(getBiome(r, c))) {
                     unit.riverTransit = { phase: 'arrival', boatId: entry.id, readyRound: gameState.round };
                 }
             });
             const isGray = gameState.eliminated[entry.player - 1];
-            gameState.board[r][c] = {
+            setBoardSquare(r, c, {
                 id: entry.id,
                 player: entry.player,
                 type: getMergedPieceType(contents),
                 contents,
                 isGray
-            };
+            });
             const location = getBiome(r, c) === 'forest' ? 'in a forest' :
-                isPubliclyVisiblePiece(gameState.board[r][c], [[r, c]])
+                isPubliclyVisiblePiece(getBoardSquare(r, c), [[r, c]])
                     ? `at ${coordsToNotation(r, c)}` : 'in fog of war';
             logAction(`↩️ P${entry.player} ${entry.released ? 'released units' : 'retreat'} re-entered ${location}.`);
         });

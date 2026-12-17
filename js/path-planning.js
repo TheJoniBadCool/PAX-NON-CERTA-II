@@ -19,7 +19,7 @@ function pathUnitSignature(units) {
 }
 
 function pathNeedsRest(units, round, square = null) {
-    return round % 2 === 0 && (!square || getBiome(...square) !== 'river') &&
+    return round % 2 === 0 && (!square || !isWaterBiome(getBiome(...square))) &&
         units.some(unit => unit.type === 'p' || isPrisoner(unit));
 }
 
@@ -53,7 +53,7 @@ function getPathActionKind(path, from, to, player, round, units) {
 
 function getPathScheduleRound(path, units, kind = 'move') {
     const last = path.steps[path.steps.length - 1];
-    const crossesRiverbank = (getBiome(...last.from) === 'river') !== (getBiome(...last.to) === 'river');
+    const crossesRiverbank = isWaterBiome(getBiome(...last.from)) !== isWaterBiome(getBiome(...last.to));
     let round = last.round + (crossesRiverbank ? 2 : 1);
     if (kind !== 'siege' && pathNeedsRest(units, round, last.to)) round++;
     return round;
@@ -68,8 +68,8 @@ function getPathInvalidIndex(path, player) {
         if (step.round < gameState.round) return index;
         if (index) {
             const previous = path.steps[index - 1];
-            const crossesRiverbank = (getBiome(...previous.from) === 'river') !==
-                (getBiome(...previous.to) === 'river');
+            const crossesRiverbank = isWaterBiome(getBiome(...previous.from)) !==
+                isWaterBiome(getBiome(...previous.to));
             if (crossesRiverbank && step.round <= previous.round + 1) return index;
         }
         if (step.round <= (gameState.immobilizedUntilRound[player - 1] || 0) &&
@@ -292,8 +292,7 @@ function advanceMovementPaths(moves) {
 // shape here; only the current action goes through the normal plan validator.
 function sanitizeMovementPaths(player, paths, plan = gameState.plans[player - 1]) {
     if (!Array.isArray(paths) || paths.length > 64) return null;
-    const square = value => Array.isArray(value) && value.length === 2 &&
-        value.every(n => Number.isInteger(n) && n >= 0 && n < gameState.boardSize);
+    const square = value => isValidTerritoryReference(value);
     const result = [];
     const usedIds = new Set();
     for (const raw of paths) {

@@ -21,7 +21,7 @@ function getBotObservation(player) {
         ...(own && unit.riverTransit?.phase !== undefined
             ? { riverTransit: { phase: unit.riverTransit.phase } } : {})
     });
-    const board = gameState.board.map((row, r) => row.map((_, c) => {
+    const rows = getBoardRows(gameState).map((row, r) => row.map((_, c) => {
         const visible = getVisiblePieces(r, c, player, visibility);
         return visible.map(piece => {
             const contents = getPieceContents(piece);
@@ -42,10 +42,12 @@ function getBotObservation(player) {
             return { id: piece.id, player: piece.player, type: piece.type, inspectable: false, contents: anonymous };
         });
     }));
-    const hillHeld = board.map((row, r) => row.map((_, c) =>
+    const board = rows.slice(0, gameState.boardSize);
+    const seaBoard = gameState.seaEnabled ? rows[gameState.boardSize] || [] : [];
+    const hillHeld = rows.map((row, r) => row.map((_, c) =>
         getSquarePieces(gameState.hillHeld?.[r]?.[c]).flatMap(held => {
             if (held.player !== player) return [];
-            const piece = board[r][c].find(entry => entry.player === player && entry.inspectable);
+            const piece = rows[r][c].find(entry => entry.player === player && entry.inspectable);
             if (!piece) return [];
             const unitIds = (held.ids || []).filter(id =>
                 piece.contents.some(unit => unit.id === id));
@@ -55,13 +57,20 @@ function getBotObservation(player) {
     return {
         player,
         round: gameState.round,
+        horde: Boolean(gameState.horde?.[index]),
         victoryPoints: gameState.victoryPoints,
         resourceProductionInterval: getResourceProductionInterval(gameState.resourceProductionInterval),
         boardSize: gameState.boardSize,
         mapSeed: gameState.mapSeed,
         provinceDistribution: gameState.provinceDistribution,
         provinceSizeVariety: gameState.provinceSizeVariety,
-        provinceCells: [...getTerritoryMap().provinceCells],
+        seaEnabled: gameState.seaEnabled === true,
+        seaShape: gameState.seaShape || 'island',
+        mapShape: gameState.mapShape || 'square',
+        seaBoard,
+        provinceCells: [...getTerritoryMap(gameState.boardSize, gameState.mapSeed,
+            gameState.provinceDistribution || 'legacy', gameState.provinceSizeVariety || 'same',
+            gameState.seaEnabled === true, gameState.seaShape || 'island', gameState.mapShape || 'square').provinceCells],
         board,
         hillHeld,
         visibility: copy(visibility),
@@ -71,6 +80,8 @@ function getBotObservation(player) {
         resourceSites: gameState.provinceResources.flatMap((_, province) =>
             getProvinceResources(gameState.provinceResources, province).map(resource => ({
                 province, type: resource.type,
+                productionChance: resource.productionChance,
+                productionUpgraded: Boolean(resource.productionUpgraded),
                 square: getResourcePosition(resource, province, gameState.boardSize, gameState.biomes)
             }))),
         provinceFood: copy(gameState.provinceFood),
@@ -94,11 +105,11 @@ function getBotObservation(player) {
         retreating: copy(gameState.retreating[index]),
         sieges: copy((gameState.sieges || []).filter(siege =>
             siege.attackers.some(attacker => attacker.player === player) ||
-            board[siege.towerSquare[0]][siege.towerSquare[1]]
+            rows[siege.towerSquare[0]]?.[siege.towerSquare[1]]
                 .some(piece => piece.player === player)).map(siege => ({
             ...siege,
             attackers: siege.attackers.filter(attacker => attacker.player === player ||
-                board[attacker.sourceSquare[0]][attacker.sourceSquare[1]]
+                rows[attacker.sourceSquare[0]]?.[attacker.sourceSquare[1]]
                     .some(piece => piece.id === attacker.pieceId))
         })))
     };

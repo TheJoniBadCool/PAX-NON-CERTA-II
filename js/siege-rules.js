@@ -79,7 +79,7 @@ function registerSiegeStarts(allIntendedMoves) {
         move.siegeStart = true;
         move.siegeId = siege.id;
         if (typeof recordPacifistAttack === 'function' && move.visibleTargetIds?.includes(target.id)) {
-            recordPacifistAttack(source.player, target.player);
+            recordPacifistAttack(source.player, target.player, move.to);
         }
         if (typeof recordMissionAttack === 'function') recordMissionAttack(source, target);
         if (typeof recordMissionSiegeStart === 'function') recordMissionSiegeStart(move, target);

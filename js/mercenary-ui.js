@@ -40,6 +40,46 @@ function renderMercenaryResourceRequirements(player, cost) {
     }).join(' ');
 }
 
+function getPendingMercenaryDeployment() {
+    if (!gameState.multiplayer || gameState.mercenaryAuction ||
+        !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return null;
+    return gameState.mercenaryContracts?.find(contract =>
+        contract.player === gameState.turnIndex + 1 && contract.pendingPlacement) || null;
+}
+
+function refreshMercenaryBoardTargets() {
+    const pending = getPendingMercenaryDeployment();
+    const targets = pending ? getMercenaryTargets(gameState.turnIndex + 1) : [];
+    const targetIds = new Set(targets.map(({ piece }) => piece.id));
+    Array.from(boardEl.children).forEach(square => {
+        square.classList.remove('sq-mercenary-target', 'sq-mercenary-located');
+        square.querySelectorAll('.territory-army').forEach(army => {
+            army.classList.toggle('mercenary-deployment-target', targetIds.has(army.dataset.pieceId));
+        });
+    });
+    targets.forEach(({ row, column }) => {
+        boardEl.children[row * gameState.boardSize + column]?.classList.add('sq-mercenary-target');
+    });
+}
+
+function handleMercenaryBoardClick(event) {
+    const pending = getPendingMercenaryDeployment();
+    if (!pending) return false;
+    const square = event.target.closest('.square');
+    if (!square || square.parentElement !== boardEl) return false;
+    const row = Number(square.dataset.row);
+    const column = Number(square.dataset.column);
+    const army = event.target.closest('.territory-army');
+    const targets = getMercenaryTargets(gameState.turnIndex + 1)
+        .filter(target => target.row === row && target.column === column);
+    const target = army ? targets.find(entry => entry.piece.id === army.dataset.pieceId)
+        : targets.length === 1 ? targets[0] : null;
+    if (target) {
+        Multiplayer.requestMercenaryAction('place', pending.companyId, null, target.piece.id, null);
+    }
+    return true;
+}
+
 function renderMercenaryPanel(hostNow = null) {
     clearTimeout(mercenaryUiTimer);
     if (hostNow !== null) mercenaryClockOffset = hostNow - Date.now();
@@ -51,9 +91,7 @@ function renderMercenaryPanel(hostNow = null) {
     if (!gameState.multiplayer || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) mercenaryShopOpen = false;
     const visible = gameState.multiplayer && ['PLANNING', 'COMMITTED'].includes(gameState.phase) &&
         (auction || pending || mercenaryShopOpen);
-    if (!visible || auction || !pending) {
-        Array.from(boardEl.children).forEach(square => square.classList.remove('sq-mercenary-target'));
-    }
+    refreshMercenaryBoardTargets();
     if (!overlay && !visible) return;
     if (!overlay) {
         overlay = document.createElement('div');
@@ -69,6 +107,7 @@ function renderMercenaryPanel(hostNow = null) {
     const shopMode = !auction && !pending;
     overlay.classList.toggle('mercenary-shop-overlay', shopMode);
     overlay.classList.toggle('mercenary-auction-overlay', Boolean(auction));
+    overlay.classList.toggle('mercenary-deployment-overlay', Boolean(pending && !auction));
     if (!shopMode) {
         overlay.style.left = '';
         overlay.style.top = '';
@@ -108,7 +147,7 @@ function renderMercenaryPanel(hostNow = null) {
     } else if (pending) {
         mercenaryShopOpen = false;
         title = `Deploy Mercenary Company ${pending.companyId}`;
-        content = '<p>Already paid. Choose a stack:</p>';
+        content = '<p>Already paid. Choose a highlighted piece on the board or a stack below:</p>';
         content += getMercenaryTargets(player).map(({ piece, row, column }) => {
             const label = `${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}`;
             const target = ` data-company="${pending.companyId}" data-target="${escapeHtml(piece.id)}"`;
@@ -142,9 +181,9 @@ function renderMercenaryPanel(hostNow = null) {
     const help = auction
         ? 'Bids and decisions are final. Each accepted bid adds 3 seconds. Everyone must wait until the auction ends. The leader cannot leave; leaving or rejecting is permanent.'
         : pending
-            ? 'Choose an owned piece or stack to merge with. Use its magnifying glass to highlight its square without deploying. Besieged stacks are excluded. Existing orders for the chosen stack will be cancelled. At the planning deadline the host automatically chooses an eligible stack.'
+            ? 'Choose a highlighted owned piece on the board or a stack from the list to merge with. Use its magnifying glass to locate it without deploying. Besieged stacks are excluded. Existing orders for the chosen stack will be cancelled. At the planning deadline the host automatically chooses an eligible stack.'
             : 'Company A is a Sword Pawn, B a Spear Pawn, C an Archer Pawn, and D a Horse. Companies open every 12 turns: A from turn 3, B from 6, C from 9, D from 12. Available in shows turns until the next purchase opportunity; a colored dot identifies the current employer. You need the displayed Gold, an unlocked plan, and an owned non-besieged merge target. Bids increase the Gold price. Starting a purchase is binding: other players have 10 seconds to join, followed by a 15-second auction if contested. Contracts last 12 turns including this turn. No armour or XP; mercenaries rout instead of dying or being captured. Purchases cannot be undone.';
-    overlay.innerHTML = `<section class="modal-card mercenary-panel" tabindex="-1" role="dialog" aria-modal="${!shopMode}" aria-labelledby="mercenary-title"><div class="modal-header"><h2 id="mercenary-title">${title}</h2><div class="mercenary-header-actions">${shopMode ? '<button type="button" data-mercenary-close aria-label="Close mercenaries">&times;</button>' : ''}<button type="button" class="lucky-card-help-toggle" data-mercenary-help aria-label="Mercenary information" aria-expanded="${mercenaryHelpOpen}" aria-controls="mercenary-help">?</button></div></div><div class="modal-body"><div id="mercenary-help" class="mercenary-help${mercenaryHelpOpen ? '' : ' hidden'}">${help}</div>${content}</div></section>`;
+    overlay.innerHTML = `<section class="modal-card mercenary-panel" tabindex="-1" role="dialog" aria-modal="${Boolean(auction)}" aria-labelledby="mercenary-title"><div class="modal-header"><h2 id="mercenary-title">${title}</h2><div class="mercenary-header-actions">${shopMode ? '<button type="button" data-mercenary-close aria-label="Close mercenaries">&times;</button>' : ''}<button type="button" class="lucky-card-help-toggle" data-mercenary-help aria-label="Mercenary information" aria-expanded="${mercenaryHelpOpen}" aria-controls="mercenary-help">?</button></div></div><div class="modal-body"><div id="mercenary-help" class="mercenary-help${mercenaryHelpOpen ? '' : ' hidden'}">${help}</div>${content}</div></section>`;
     if (typeof schedulePurchasePopupPositions === 'function') schedulePurchasePopupPositions();
     const previousControl = [...overlay.querySelectorAll('[data-mercenary-action]')]
         .find(button => button.dataset.mercenaryAction === focusedAction &&
@@ -165,6 +204,8 @@ function renderMercenaryPanel(hostNow = null) {
 ['click', 'dblclick', 'contextmenu', 'keydown'].forEach(type => window.addEventListener(type, event => {
     if (isMercenaryActionBlocked(gameState.turnIndex + 1) &&
         !event.target.closest?.('.mercenary-panel')) {
+        const square = event.target.closest?.('.square');
+        if (type === 'click' && getPendingMercenaryDeployment() && square?.parentElement === boardEl) return;
         event.preventDefault();
         event.stopImmediatePropagation();
     }
@@ -209,14 +250,14 @@ window.addEventListener('click', event => {
             contract.player === player && contract.pendingPlacement && contract.companyId === button.dataset.company);
         if (!gameState.multiplayer || gameState.mercenaryAuction || !pending ||
             !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
-        Array.from(boardEl.children).forEach(square => square.classList.remove('sq-mercenary-target'));
+        Array.from(boardEl.children).forEach(square => square.classList.remove('sq-mercenary-located'));
         const target = getMercenaryTargets(player).find(({ piece }) => piece.id === button.dataset.target);
         if (!target) {
             button.title = 'Target is no longer available for deployment';
             return;
         }
         const square = boardEl.children[target.row * gameState.boardSize + target.column];
-        square?.classList.add('sq-mercenary-target');
+        square?.classList.add('sq-mercenary-located');
         square?.scrollIntoView({ block: 'center', inline: 'nearest' });
         return;
     }

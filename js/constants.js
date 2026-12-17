@@ -72,7 +72,7 @@ function choosePlayerColor(index, color, roster, count) {
     applyPlayerColors(colors);
     return null;
 }
-const BOARD_SIZES = [12, 16, 20, 24, 28, 32];
+const BOARD_SIZES = [12, 16, 20, 24, 28, 32, 36];
 const STARTING_ARMY_PRESETS = {
     default: [
         { type: 'r' }, { type: 'b' }, { type: 'p', pawnWeapon: 'sword' },

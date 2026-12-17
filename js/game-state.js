@@ -6,6 +6,10 @@ class GameState {
     reset() {
         this.board = [];
         this.biomes = [];
+        this.seaEnabled = true;
+        this.seaShape = 'island';
+        this.mapShape = 'square';
+        this.seaBoard = [];
         this.riversEnabled = false;
         this.mapSeed = '';
         this.provinceDistribution = 'legacy';

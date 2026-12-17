@@ -1,4 +1,14 @@
 function placeCustomPiece(row, column) {
+    if (customMapPreview && gameState.mapShape === 'irregular-mainland' &&
+        document.getElementById('custom-map-seed').value.trim() !== customMapPreview.seed) {
+        customSetupStatusEl.innerText = 'Generate a new map for the changed seed before editing.';
+        return;
+    }
+    if (row === gameState.boardSize || getTerritoryMap(gameState.boardSize,
+        document.getElementById('custom-map-seed').value.trim()).provinceCells[row * gameState.boardSize + column] < 0) {
+        customSetupStatusEl.innerText = 'Sea territories are read-only: starting pieces can only be placed on land.';
+        return;
+    }
     if (gameState.customSetupType === 'r' &&
         customMapPreview?.starting.biomes[row][column] === 'river') {
         customSetupStatusEl.innerText = 'Towers cannot be placed on rivers.';
@@ -43,6 +53,16 @@ function placeCustomPiece(row, column) {
 }
 
 function editCustomSquare(row, column) {
+    if (customMapPreview && gameState.mapShape === 'irregular-mainland' &&
+        document.getElementById('custom-map-seed').value.trim() !== customMapPreview.seed) {
+        customSetupStatusEl.innerText = 'Generate a new map for the changed seed before editing.';
+        return;
+    }
+    if (row === gameState.boardSize || getTerritoryMap(gameState.boardSize,
+        document.getElementById('custom-map-seed').value.trim()).provinceCells[row * gameState.boardSize + column] < 0) {
+        customSetupStatusEl.innerText = 'Sea territories are read-only: pieces, terrain, and resources can only be edited on land.';
+        return;
+    }
     const tool = document.getElementById('custom-edit-tool').value;
     if (tool === 'piece') {
         placeCustomPiece(row, column);
@@ -95,7 +115,7 @@ function editCustomSquare(row, column) {
 function loadSavedSetup(index) {
     const setup = getSavedSetups()[index];
     if (!isValidSavedSetup(setup)) {
-        customSetupStatusEl.innerText = 'This saved setup is invalid or incomplete.';
+        customSetupStatusEl.innerText = 'This saved setup is invalid or incomplete. Sandbox setups cannot contain starting pieces on sea.';
         return;
     }
     if (Multiplayer.isEditingSetup() && !Multiplayer.setupMatchesRoom(setup.activePlayers)) {
@@ -104,10 +124,11 @@ function loadSavedSetup(index) {
     }
     gameState.boardSize = setup.board.length;
     showCustomSetup(setup.activePlayers, cloneSetupBoard(setup.board), setup.map || null);
+    initializeCustomSeaSettings(setup.map || setup, true);
     if (setup.seed) {
         document.getElementById('custom-map-seed').value = setup.seed;
-        refreshCustomMapPreview();
     }
+    refreshCustomMapPreview();
 }
 
 function deleteSavedSetup(index) {
@@ -120,13 +141,16 @@ function deleteSavedSetup(index) {
 
 function saveCustomSetup() {
     ensureCustomMap();
-    refreshCustomMapPreview();
+    if (refreshCustomMapPreview() === false) return;
     const setup = {
         name: '',
         activePlayers: [...gameState.activePlayers],
         boardSize: gameState.boardSize,
         board: cloneSetupBoard(gameState.customSetupBoard),
         sandbox: true,
+        seaEnabled: customMapPreview.starting.seaEnabled === true,
+        seaShape: customMapPreview.starting.seaShape || 'island',
+        mapShape: customMapPreview.starting.mapShape || 'square',
         map: customMapPreview ? cloneSetupBoard(customMapPreview.starting) : null,
         seed: document.getElementById('custom-map-seed').value.trim()
     };

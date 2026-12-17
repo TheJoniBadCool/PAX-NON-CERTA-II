@@ -46,7 +46,7 @@ function releaseAlliancePrisoners(a, b) {
         queueRetreat(ally, released.map(restorePrisoner), [...square], true);
         logAction(`P${army.player} automatically released ${released.length} prisoner(s) to new ally P${ally}.`);
     };
-    gameState.board.forEach((row, r) => row.forEach((cell, c) => {
+    getBoardRows().forEach((row, r) => row.forEach((cell, c) => {
         getSquarePieces(cell).forEach(army => {
             release(army, [r, c]);
             if (army.contents?.length === 0) removePieceAt(r, c, army.id);
@@ -61,10 +61,11 @@ function releaseAlliancePrisoners(a, b) {
     cancelReleasedPrisonerPlans(releasedIds);
 }
 
-function addCapturedUnit(player, unit, destination) {
+function addCapturedUnit(player, unit, destination, allowContestedDestination = false) {
     const [r, c] = destination;
     let piece = gameState.captureRecipient || getPieceAt(r, c, player);
-    if (!gameState.captureRecipient && getPiecesAt(r, c).some(other => !arePlayersFriendly(other.player, player))) {
+    if (!gameState.captureRecipient && !allowContestedDestination &&
+        getPiecesAt(r, c).some(other => !arePlayersFriendly(other.player, player))) {
         throw new Error('Capture destination contains an enemy');
     }
     if (!piece) {
@@ -78,7 +79,7 @@ function addCapturedUnit(player, unit, destination) {
     piece.type = getMergedPieceType(piece.contents);
 }
 
-function beginCaptureChoices(player, contents, destination, recipient = null) {
+function beginCaptureChoices(player, contents, destination, recipient = null, allowContestedDestination = false) {
     if (gameState.pendingCapture) throw new Error('Previous captures have not been decided');
     gameState.captureRecipient = recipient;
     const pending = [];
@@ -87,7 +88,7 @@ function beginCaptureChoices(player, contents, destination, recipient = null) {
         if (originalPlayer === REBEL_PLAYER_ID && player !== REBEL_PLAYER_ID) {
             logAction(`${getUnitName(unit)} was eliminated instead of being recruited by P${player}.`);
         } else if (originalPlayer === player) {
-            addCapturedUnit(player, restorePrisoner(unit), destination);
+            addCapturedUnit(player, restorePrisoner(unit), destination, allowContestedDestination);
             logAction(`${getUnitName(unit)} was rescued by P${player} and can fight again.`);
         } else {
             transferCapturedUnitResources(player, unit);
@@ -96,7 +97,7 @@ function beginCaptureChoices(player, contents, destination, recipient = null) {
     });
     gameState.pendingCapture = pending.length ? {
         id: `capture_${gameState.round}_${contents.map(unit => unit.id).join('_')}`,
-        player, contents: pending, destination: [...destination]
+        player, contents: pending, destination: [...destination], allowContestedDestination
     } : null;
     if (!gameState.pendingCapture) gameState.captureRecipient = null;
     if (gameState.pendingCapture && gameState.multiplayer &&
@@ -105,7 +106,7 @@ function beginCaptureChoices(player, contents, destination, recipient = null) {
     }
 }
 
-function addRebelCaptives(contents, destination) {
+function addRebelCaptives(contents, destination, allowContestedDestination = false) {
     contents.forEach(unit => {
         addCapturedUnit(REBEL_PLAYER_ID, {
             ...unit,
@@ -113,7 +114,7 @@ function addRebelCaptives(contents, destination) {
             player: REBEL_PLAYER_ID,
             prisonerOf: REBEL_PLAYER_ID,
             prisonerSinceRound: gameState.round
-        }, destination);
+        }, destination, allowContestedDestination);
     });
 }
 
@@ -136,7 +137,7 @@ function decideCapture(player, captureId, unitId, fate) {
             prisonerSinceRound: gameState.round
         };
         if (typeof recordMissionCapture === 'function') recordMissionCapture(player, captive);
-        addCapturedUnit(player, captive, pending.destination);
+        addCapturedUnit(player, captive, pending.destination, pending.allowContestedDestination);
         logAction(`P${player} kept ${getUnitName(unit)} as a prisoner.`);
     }
     pending.contents = pending.contents.filter(entry => entry.id !== unitId);
@@ -151,8 +152,9 @@ function managePrisoner(player, unitId, action) {
     if (!['PLANNING', 'COMMITTED'].includes(gameState.phase) || gameState.eliminated[player - 1] ||
         gameState.multiplayer && gameState.committed[player - 1] ||
         !['execute', 'release'].includes(action)) return false;
-    for (let r = 0; r < gameState.boardSize; r++) {
-        for (let c = 0; c < gameState.boardSize; c++) {
+    const rows = getBoardRows();
+    for (let r = 0; r < rows.length; r++) {
+        for (let c = 0; c < rows[r].length; c++) {
             const piece = getPiecesAt(r, c).find(entry => entry.player === player &&
                 getPieceContents(entry).some(unit => unit.id === unitId && unit.prisonerOf === player));
             if (!piece) continue;
